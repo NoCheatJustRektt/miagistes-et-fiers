@@ -10,5 +10,5 @@ parts = [
     boite("c", (0.8, 0.8, 0.03), (0, 0, 0.8), bleu),
     boite("d", (0.9, 0.9, 0.1), (0, 0, 1.05), sombre),
 ]
-fusionner("Socle", parts)
+finition(fusionner("Socle", parts))
 exporter(sortie())

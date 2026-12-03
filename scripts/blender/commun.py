@@ -96,6 +96,21 @@ def lisse(obj, plat=True):
         p.use_smooth = not plat
 
 
+def finition(obj, biseau=0.02, segments=2, angle=35):
+    """Arêtes biseautées et ombrage lisse par angle : les reflets accrochent les bords."""
+    if biseau > 0:
+        mod = obj.modifiers.new("Biseau", "BEVEL")
+        mod.width = biseau
+        mod.segments = segments
+        mod.limit_method = "ANGLE"
+        mod.harden_normals = True
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(angle))
+    obj.select_set(False)
+    return obj
+
+
 def exporter(chemin):
     bpy.ops.export_scene.gltf(
         filepath=chemin,
