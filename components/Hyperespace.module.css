@@ -1,0 +1,165 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  user-select: none;
+  outline: none;
+}
+
+.reduit {
+  opacity: 0;
+  background: radial-gradient(
+    circle at center,
+    var(--couleur-planete-douce, rgba(127, 178, 255, 0.16)) 0%,
+    var(--fond) 68%
+  );
+  background-color: var(--fond);
+}
+
+.toile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.halo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  background: radial-gradient(
+    circle at center,
+    transparent 12%,
+    var(--couleur-planete-douce, rgba(127, 178, 255, 0.22)) 48%,
+    rgba(5, 6, 13, 0.42) 100%
+  );
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  background: radial-gradient(
+    circle at center,
+    #ffffff 0%,
+    #ffffff 42%,
+    var(--couleur-planete, var(--accent)) 100%
+  );
+}
+
+.statut {
+  position: absolute;
+  left: 1rem;
+  top: 1rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: calc(100vw - 8.5rem);
+  margin: 0;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--bord);
+  border-radius: 999px;
+  background: rgba(17, 20, 42, 0.88);
+  color: var(--texte);
+  font-size: 0.9rem;
+  letter-spacing: 0.02em;
+}
+
+.reduit .statut {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pastille {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  flex: none;
+  background: var(--couleur-planete, var(--accent));
+}
+
+.arrivee {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: min(34rem, calc(100vw - 2.5rem));
+  padding: 1.25rem 2rem;
+  border: 1px solid var(--bord);
+  border-top: 4px solid var(--couleur-planete, var(--accent));
+  border-radius: 12px;
+  background: rgba(5, 6, 13, 0.86);
+  text-align: center;
+  opacity: 0;
+}
+
+.reduit .arrivee {
+  opacity: 1;
+}
+
+.titre {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.6vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--texte);
+}
+
+.periode {
+  margin: 0;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-doux);
+}
+
+.passer {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 4;
+  min-height: 2.5rem;
+  padding: 0.45rem 1rem;
+  background: var(--panneau);
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  color: var(--texte);
+  font-weight: 600;
+}
+
+.passer:hover {
+  border-color: var(--accent);
+}
+
+.passer:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 699px) {
+  .statut {
+    font-size: 0.8rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: 10px;
+    max-width: calc(100vw - 7.5rem);
+  }
+}
