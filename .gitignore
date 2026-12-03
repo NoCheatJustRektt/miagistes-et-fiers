@@ -1,0 +1,15 @@
+# dépendances
+node_modules/
+
+# Next.js
+.next/
+out/
+.vercel/
+
+# secrets : seul .env.example est versionné
+.env*
+!.env.example
+
+# divers
+*.log
+.DS_Store

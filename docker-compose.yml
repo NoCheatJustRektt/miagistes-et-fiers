@@ -1,0 +1,15 @@
+# Neo4j local pour le développement : docker compose up -d
+# Navigateur Neo4j : http://localhost:7474 (neo4j / motdepasse)
+services:
+  neo4j:
+    image: neo4j:5
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: neo4j/motdepasse
+    volumes:
+      - neo4j-data:/data
+
+volumes:
+  neo4j-data:

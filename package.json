@@ -1,0 +1,29 @@
+{
+  "name": "miagistes-et-fiers",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "npm run graph:json",
+    "build": "next build",
+    "start": "next start",
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.js",
+    "graph:json": "node scripts/build-graph-json.js"
+  },
+  "dependencies": {
+    "3d-force-graph": "^1.80.3",
+    "d3-color": "^3.1.1",
+    "d3-scale": "^4.0.3",
+    "d3-scale-chromatic": "^3.1.1",
+    "neo4j-driver": "^6.3.2",
+    "next": "^16.5.0",
+    "nouislider": "^15.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "three": "^0.187.0",
+    "three-spritetext": "^1.10.0"
+  }
+}

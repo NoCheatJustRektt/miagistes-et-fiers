@@ -1,0 +1,181 @@
+[
+  {
+    "id": "ips-yamanaka",
+    "titre": "Cellules souches pluripotentes induites (iPS)",
+    "annee": 2006,
+    "auteur": "Shinya Yamanaka et Kazutoshi Takahashi",
+    "description": "Des cellules adultes sont reprogrammées en cellules souches capables de devenir n'importe quel tissu, sans recourir à des embryons. Prix Nobel de médecine 2012.",
+    "image": "",
+    "alt": "",
+    "themes": ["santé"],
+    "liens": [{ "vers": "crispr", "raison": "Thérapies cellulaires combinant reprogrammation et édition génétique" }]
+  },
+  {
+    "id": "smartphone",
+    "titre": "Le smartphone tactile grand public",
+    "annee": 2007,
+    "auteur": "Apple (iPhone)",
+    "description": "Un téléphone sans clavier physique, avec Internet complet et des applications : l'ordinateur devient mobile pour des milliards de personnes.",
+    "image": "",
+    "alt": "",
+    "themes": ["numérique"],
+    "liens": [{ "vers": "ia-conversationnelle", "raison": "Des milliards d'appareils connectés qui mettent l'IA dans la poche" }]
+  },
+  {
+    "id": "alexnet",
+    "titre": "AlexNet et l'essor de l'apprentissage profond",
+    "annee": 2012,
+    "auteur": "Alex Krizhevsky, Ilya Sutskever et Geoffrey Hinton",
+    "description": "Un réseau de neurones entraîné sur cartes graphiques écrase la compétition ImageNet de reconnaissance d'images et lance la révolution du deep learning.",
+    "image": "",
+    "alt": "",
+    "themes": ["IA"],
+    "liens": [
+      { "vers": "alphago", "raison": "Réseaux de neurones profonds" },
+      { "vers": "ia-conversationnelle", "raison": "Mêmes fondations : réseaux profonds entraînés sur GPU" }
+    ]
+  },
+  {
+    "id": "higgs",
+    "titre": "Découverte du boson de Higgs",
+    "annee": 2012,
+    "auteur": "CERN (expériences ATLAS et CMS)",
+    "description": "Le LHC confirme l'existence de la particule prédite en 1964, pièce manquante du modèle standard qui explique l'origine de la masse.",
+    "image": "",
+    "alt": "",
+    "themes": ["physique"],
+    "liens": [{ "vers": "ondes-gravitationnelles", "raison": "Confirmation expérimentale d'une prédiction théorique ancienne" }]
+  },
+  {
+    "id": "crispr",
+    "titre": "CRISPR-Cas9, les ciseaux génétiques",
+    "annee": 2012,
+    "auteur": "Emmanuelle Charpentier et Jennifer Doudna",
+    "description": "Un outil simple et précis pour modifier l'ADN, issu du système immunitaire des bactéries. Prix Nobel de chimie 2020.",
+    "image": "",
+    "alt": "",
+    "themes": ["santé"],
+    "liens": [{ "vers": "arn-messager", "raison": "Biotechnologies qui programment le vivant" }]
+  },
+  {
+    "id": "philae",
+    "titre": "Philae se pose sur une comète",
+    "annee": 2014,
+    "auteur": "ESA (mission Rosetta)",
+    "description": "Pour la première fois, un engin se pose à la surface d'une comète, 67P/Tchourioumov-Guérassimenko, après dix ans de voyage.",
+    "image": "",
+    "alt": "",
+    "themes": ["espace"],
+    "liens": [{ "vers": "jwst", "raison": "Remonter aux origines du système solaire et de l'Univers" }]
+  },
+  {
+    "id": "fusee-reutilisable",
+    "titre": "Retour sur Terre d'un premier étage de fusée orbitale",
+    "annee": 2015,
+    "auteur": "SpaceX (Falcon 9)",
+    "description": "Le premier étage d'une fusée orbitale revient se poser à la verticale après avoir lancé sa charge : la réutilisation fait chuter le coût d'accès à l'espace.",
+    "image": "",
+    "alt": "",
+    "themes": ["espace"],
+    "liens": [{ "vers": "philae", "raison": "Nouvelle ère de l'exploration spatiale" }]
+  },
+  {
+    "id": "ondes-gravitationnelles",
+    "titre": "Première détection des ondes gravitationnelles",
+    "annee": 2015,
+    "auteur": "Collaborations LIGO et Virgo",
+    "description": "Les détecteurs captent les vibrations de l'espace-temps produites par la fusion de deux trous noirs, un siècle après la prédiction d'Einstein.",
+    "image": "",
+    "alt": "",
+    "themes": ["physique", "espace"],
+    "liens": [{ "vers": "image-trou-noir", "raison": "Observer directement les trous noirs" }]
+  },
+  {
+    "id": "accord-paris",
+    "titre": "Accord de Paris sur le climat",
+    "annee": 2015,
+    "auteur": "États réunis à la COP21",
+    "description": "Les pays du monde s'engagent à contenir le réchauffement nettement sous 2 °C et à poursuivre les efforts pour le limiter à 1,5 °C.",
+    "image": "",
+    "alt": "",
+    "themes": ["climat"],
+    "liens": [{ "vers": "fusion-nif", "raison": "Décarboner la production d'énergie" }]
+  },
+  {
+    "id": "alphago",
+    "titre": "AlphaGo bat un champion du monde de go",
+    "annee": 2016,
+    "auteur": "DeepMind",
+    "description": "Le programme bat Lee Sedol 4 à 1, à un jeu longtemps jugé hors de portée des machines à cause de son nombre astronomique de positions.",
+    "image": "",
+    "alt": "",
+    "themes": ["IA"],
+    "liens": [{ "vers": "alphafold", "raison": "Même équipe et mêmes méthodes appliquées à la biologie" }]
+  },
+  {
+    "id": "image-trou-noir",
+    "titre": "Première image d'un trou noir",
+    "annee": 2019,
+    "auteur": "Event Horizon Telescope",
+    "description": "Un réseau mondial de radiotélescopes, équivalent à un télescope de la taille de la Terre, photographie l'ombre du trou noir supermassif de la galaxie M87.",
+    "image": "",
+    "alt": "",
+    "themes": ["espace"],
+    "liens": [{ "vers": "jwst", "raison": "Observer l'Univers lointain" }]
+  },
+  {
+    "id": "arn-messager",
+    "titre": "Vaccins à ARN messager",
+    "annee": 2020,
+    "auteur": "Katalin Karikó, Drew Weissman et de nombreuses équipes",
+    "description": "Des décennies de recherche aboutissent à des vaccins contre la Covid-19 conçus en quelques semaines et produits à grande échelle. Prix Nobel de médecine 2023.",
+    "image": "",
+    "alt": "",
+    "themes": ["santé"],
+    "liens": []
+  },
+  {
+    "id": "alphafold",
+    "titre": "AlphaFold prédit la structure des protéines",
+    "annee": 2020,
+    "auteur": "DeepMind (Demis Hassabis, John Jumper)",
+    "description": "Une IA résout un problème vieux de 50 ans : prédire la forme 3D d'une protéine à partir de sa séquence. Prix Nobel de chimie 2024.",
+    "image": "",
+    "alt": "",
+    "themes": ["IA", "santé"],
+    "liens": [{ "vers": "arn-messager", "raison": "Comprendre les protéines pour concevoir médicaments et vaccins" }]
+  },
+  {
+    "id": "jwst",
+    "titre": "Lancement du télescope spatial James Webb",
+    "annee": 2021,
+    "auteur": "NASA, ESA et Agence spatiale canadienne",
+    "description": "Le plus grand télescope spatial jamais lancé observe en infrarouge les premières galaxies et l'atmosphère d'exoplanètes.",
+    "image": "",
+    "alt": "",
+    "themes": ["espace"],
+    "liens": []
+  },
+  {
+    "id": "fusion-nif",
+    "titre": "Gain net en fusion nucléaire par laser",
+    "annee": 2022,
+    "auteur": "Lawrence Livermore National Laboratory (NIF)",
+    "description": "Pour la première fois, une réaction de fusion libère plus d'énergie que celle apportée à la cible par les lasers : une étape vers une énergie abondante et bas carbone.",
+    "image": "",
+    "alt": "",
+    "themes": ["énergie"],
+    "liens": []
+  },
+  {
+    "id": "ia-conversationnelle",
+    "titre": "L'IA conversationnelle grand public",
+    "annee": 2022,
+    "auteur": "OpenAI (ChatGPT) et la communauté de recherche",
+    "description": "Les grands modèles de langage deviennent utilisables par tous, en langage naturel : en quelques mois, des centaines de millions de personnes s'en servent.",
+    "image": "",
+    "alt": "",
+    "themes": ["IA", "numérique"],
+    "liens": []
+  }
+]

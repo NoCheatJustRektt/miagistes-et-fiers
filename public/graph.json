@@ -1,0 +1,266 @@
+{
+  "nodes": [
+    {
+      "id": "ips-yamanaka",
+      "titre": "Cellules souches pluripotentes induites (iPS)",
+      "annee": 2006,
+      "description": "Des cellules adultes sont reprogrammées en cellules souches capables de devenir n'importe quel tissu, sans recourir à des embryons. Prix Nobel de médecine 2012.",
+      "image": "",
+      "alt": "",
+      "auteur": "Shinya Yamanaka et Kazutoshi Takahashi",
+      "themes": [
+        "santé"
+      ]
+    },
+    {
+      "id": "smartphone",
+      "titre": "Le smartphone tactile grand public",
+      "annee": 2007,
+      "description": "Un téléphone sans clavier physique, avec Internet complet et des applications : l'ordinateur devient mobile pour des milliards de personnes.",
+      "image": "",
+      "alt": "",
+      "auteur": "Apple (iPhone)",
+      "themes": [
+        "numérique"
+      ]
+    },
+    {
+      "id": "alexnet",
+      "titre": "AlexNet et l'essor de l'apprentissage profond",
+      "annee": 2012,
+      "description": "Un réseau de neurones entraîné sur cartes graphiques écrase la compétition ImageNet de reconnaissance d'images et lance la révolution du deep learning.",
+      "image": "",
+      "alt": "",
+      "auteur": "Alex Krizhevsky, Ilya Sutskever et Geoffrey Hinton",
+      "themes": [
+        "IA"
+      ]
+    },
+    {
+      "id": "higgs",
+      "titre": "Découverte du boson de Higgs",
+      "annee": 2012,
+      "description": "Le LHC confirme l'existence de la particule prédite en 1964, pièce manquante du modèle standard qui explique l'origine de la masse.",
+      "image": "",
+      "alt": "",
+      "auteur": "CERN (expériences ATLAS et CMS)",
+      "themes": [
+        "physique"
+      ]
+    },
+    {
+      "id": "crispr",
+      "titre": "CRISPR-Cas9, les ciseaux génétiques",
+      "annee": 2012,
+      "description": "Un outil simple et précis pour modifier l'ADN, issu du système immunitaire des bactéries. Prix Nobel de chimie 2020.",
+      "image": "",
+      "alt": "",
+      "auteur": "Emmanuelle Charpentier et Jennifer Doudna",
+      "themes": [
+        "santé"
+      ]
+    },
+    {
+      "id": "philae",
+      "titre": "Philae se pose sur une comète",
+      "annee": 2014,
+      "description": "Pour la première fois, un engin se pose à la surface d'une comète, 67P/Tchourioumov-Guérassimenko, après dix ans de voyage.",
+      "image": "",
+      "alt": "",
+      "auteur": "ESA (mission Rosetta)",
+      "themes": [
+        "espace"
+      ]
+    },
+    {
+      "id": "fusee-reutilisable",
+      "titre": "Retour sur Terre d'un premier étage de fusée orbitale",
+      "annee": 2015,
+      "description": "Le premier étage d'une fusée orbitale revient se poser à la verticale après avoir lancé sa charge : la réutilisation fait chuter le coût d'accès à l'espace.",
+      "image": "",
+      "alt": "",
+      "auteur": "SpaceX (Falcon 9)",
+      "themes": [
+        "espace"
+      ]
+    },
+    {
+      "id": "ondes-gravitationnelles",
+      "titre": "Première détection des ondes gravitationnelles",
+      "annee": 2015,
+      "description": "Les détecteurs captent les vibrations de l'espace-temps produites par la fusion de deux trous noirs, un siècle après la prédiction d'Einstein.",
+      "image": "",
+      "alt": "",
+      "auteur": "Collaborations LIGO et Virgo",
+      "themes": [
+        "physique",
+        "espace"
+      ]
+    },
+    {
+      "id": "accord-paris",
+      "titre": "Accord de Paris sur le climat",
+      "annee": 2015,
+      "description": "Les pays du monde s'engagent à contenir le réchauffement nettement sous 2 °C et à poursuivre les efforts pour le limiter à 1,5 °C.",
+      "image": "",
+      "alt": "",
+      "auteur": "États réunis à la COP21",
+      "themes": [
+        "climat"
+      ]
+    },
+    {
+      "id": "alphago",
+      "titre": "AlphaGo bat un champion du monde de go",
+      "annee": 2016,
+      "description": "Le programme bat Lee Sedol 4 à 1, à un jeu longtemps jugé hors de portée des machines à cause de son nombre astronomique de positions.",
+      "image": "",
+      "alt": "",
+      "auteur": "DeepMind",
+      "themes": [
+        "IA"
+      ]
+    },
+    {
+      "id": "image-trou-noir",
+      "titre": "Première image d'un trou noir",
+      "annee": 2019,
+      "description": "Un réseau mondial de radiotélescopes, équivalent à un télescope de la taille de la Terre, photographie l'ombre du trou noir supermassif de la galaxie M87.",
+      "image": "",
+      "alt": "",
+      "auteur": "Event Horizon Telescope",
+      "themes": [
+        "espace"
+      ]
+    },
+    {
+      "id": "arn-messager",
+      "titre": "Vaccins à ARN messager",
+      "annee": 2020,
+      "description": "Des décennies de recherche aboutissent à des vaccins contre la Covid-19 conçus en quelques semaines et produits à grande échelle. Prix Nobel de médecine 2023.",
+      "image": "",
+      "alt": "",
+      "auteur": "Katalin Karikó, Drew Weissman et de nombreuses équipes",
+      "themes": [
+        "santé"
+      ]
+    },
+    {
+      "id": "alphafold",
+      "titre": "AlphaFold prédit la structure des protéines",
+      "annee": 2020,
+      "description": "Une IA résout un problème vieux de 50 ans : prédire la forme 3D d'une protéine à partir de sa séquence. Prix Nobel de chimie 2024.",
+      "image": "",
+      "alt": "",
+      "auteur": "DeepMind (Demis Hassabis, John Jumper)",
+      "themes": [
+        "IA",
+        "santé"
+      ]
+    },
+    {
+      "id": "jwst",
+      "titre": "Lancement du télescope spatial James Webb",
+      "annee": 2021,
+      "description": "Le plus grand télescope spatial jamais lancé observe en infrarouge les premières galaxies et l'atmosphère d'exoplanètes.",
+      "image": "",
+      "alt": "",
+      "auteur": "NASA, ESA et Agence spatiale canadienne",
+      "themes": [
+        "espace"
+      ]
+    },
+    {
+      "id": "fusion-nif",
+      "titre": "Gain net en fusion nucléaire par laser",
+      "annee": 2022,
+      "description": "Pour la première fois, une réaction de fusion libère plus d'énergie que celle apportée à la cible par les lasers : une étape vers une énergie abondante et bas carbone.",
+      "image": "",
+      "alt": "",
+      "auteur": "Lawrence Livermore National Laboratory (NIF)",
+      "themes": [
+        "énergie"
+      ]
+    },
+    {
+      "id": "ia-conversationnelle",
+      "titre": "L'IA conversationnelle grand public",
+      "annee": 2022,
+      "description": "Les grands modèles de langage deviennent utilisables par tous, en langage naturel : en quelques mois, des centaines de millions de personnes s'en servent.",
+      "image": "",
+      "alt": "",
+      "auteur": "OpenAI (ChatGPT) et la communauté de recherche",
+      "themes": [
+        "IA",
+        "numérique"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "source": "ips-yamanaka",
+      "target": "crispr",
+      "raison": "Thérapies cellulaires combinant reprogrammation et édition génétique"
+    },
+    {
+      "source": "smartphone",
+      "target": "ia-conversationnelle",
+      "raison": "Des milliards d'appareils connectés qui mettent l'IA dans la poche"
+    },
+    {
+      "source": "alexnet",
+      "target": "alphago",
+      "raison": "Réseaux de neurones profonds"
+    },
+    {
+      "source": "alexnet",
+      "target": "ia-conversationnelle",
+      "raison": "Mêmes fondations : réseaux profonds entraînés sur GPU"
+    },
+    {
+      "source": "higgs",
+      "target": "ondes-gravitationnelles",
+      "raison": "Confirmation expérimentale d'une prédiction théorique ancienne"
+    },
+    {
+      "source": "crispr",
+      "target": "arn-messager",
+      "raison": "Biotechnologies qui programment le vivant"
+    },
+    {
+      "source": "philae",
+      "target": "jwst",
+      "raison": "Remonter aux origines du système solaire et de l'Univers"
+    },
+    {
+      "source": "fusee-reutilisable",
+      "target": "philae",
+      "raison": "Nouvelle ère de l'exploration spatiale"
+    },
+    {
+      "source": "ondes-gravitationnelles",
+      "target": "image-trou-noir",
+      "raison": "Observer directement les trous noirs"
+    },
+    {
+      "source": "accord-paris",
+      "target": "fusion-nif",
+      "raison": "Décarboner la production d'énergie"
+    },
+    {
+      "source": "alphago",
+      "target": "alphafold",
+      "raison": "Même équipe et mêmes méthodes appliquées à la biologie"
+    },
+    {
+      "source": "image-trou-noir",
+      "target": "jwst",
+      "raison": "Observer l'Univers lointain"
+    },
+    {
+      "source": "alphafold",
+      "target": "arn-messager",
+      "raison": "Comprendre les protéines pour concevoir médicaments et vaccins"
+    }
+  ]
+}
