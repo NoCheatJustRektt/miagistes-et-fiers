@@ -10,13 +10,15 @@
     "build": "next build",
     "start": "next start",
     "seed": "node --env-file-if-exists=.env.local scripts/seed.js",
-    "graph:json": "node scripts/build-graph-json.js"
+    "graph:json": "node scripts/build-graph-json.js",
+    "models": "bash scripts/build-models.sh"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.3",
     "d3-color": "^3.1.1",
     "d3-scale": "^4.0.3",
     "d3-scale-chromatic": "^3.1.1",
+    "gsap": "^3.15.1",
     "neo4j-driver": "^6.3.2",
     "next": "^16.5.0",
     "nouislider": "^15.8.1",
