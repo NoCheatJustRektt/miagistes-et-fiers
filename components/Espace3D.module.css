@@ -1,0 +1,177 @@
+.espace {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--fond);
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.destinations {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: min(268px, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  padding: 0.75rem;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  background: rgba(17, 20, 42, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+.titre {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+
+.liste {
+  list-style: none;
+  margin: 0;
+  /* Marge interne pour ne pas couper l'anneau :focus-visible lors du défilement. */
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow-y: auto;
+}
+
+.bouton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  text-align: left;
+  background: rgba(5, 6, 13, 0.65);
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  color: var(--texte);
+  transition: border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+
+.bouton:hover {
+  border-color: var(--accent);
+  background: rgba(127, 178, 255, 0.12);
+}
+
+.bouton:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.courante {
+  border-color: var(--accent);
+  background: rgba(127, 178, 255, 0.16);
+}
+
+.attenuee {
+  opacity: 0.62;
+}
+
+.attenuee:hover,
+.attenuee:focus-visible {
+  opacity: 1;
+}
+
+.entetePlanete {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pastille {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.nom {
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-transform: capitalize;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badgeCourante {
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--fond);
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex: none;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  padding-left: 1.2rem;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  font-variant-numeric: tabular-nums;
+}
+
+.badgeAttenuee {
+  margin-left: auto;
+  padding: 0.02rem 0.35rem;
+  border: 1px solid var(--bord);
+  border-radius: 4px;
+  font-size: 0.72rem;
+  color: var(--texte-doux);
+}
+
+@media (max-width: 699px) {
+  .destinations {
+    top: auto;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    width: auto;
+    max-height: none;
+    padding: 0.5rem;
+  }
+
+  .titre {
+    margin-bottom: 0.35rem;
+    font-size: 0.74rem;
+  }
+
+  .liste {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 0.45rem;
+  }
+
+  .liste li {
+    flex: 0 0 auto;
+    min-width: 158px;
+    max-width: 210px;
+  }
+
+  .bouton {
+    padding: 0.42rem 0.55rem;
+  }
+
+  .details {
+    padding-left: 0;
+  }
+}
