@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AmbientLight,
+  ACESFilmicToneMapping,
   BoxGeometry,
   Box3,
   CanvasTexture,
@@ -18,9 +18,11 @@ import {
   MeshStandardMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  PMREMGenerator,
   PointLight,
   Raycaster,
   Scene,
+  ShaderMaterial,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
@@ -30,6 +32,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { planetesVoisines } from '@/lib/galaxie';
 import { couleurAnnee } from '@/lib/couleurs';
 import { dansPlage } from '@/lib/graphe';
@@ -112,6 +115,9 @@ function decouper(ctx, texte, largeurMax) {
   return lignes;
 }
 
+// Les teintes des extrémités (bleu foncé, rouge) manquent de contraste sur le fond sombre des toiles.
+const anneeLisible = (annee) => new Color(couleurAnnee(annee)).lerp(new Color(0xffffff), 0.4).getStyle();
+
 // Toile d'une œuvre : titre, année en gros (toujours en texte), auteur, bandeau couleur de l'année.
 function dessinerToile(ctx, oeuvre, image) {
   const L = 640;
@@ -125,9 +131,15 @@ function dessinerToile(ctx, oeuvre, image) {
     ctx.fillStyle = 'rgba(5, 6, 13, 0.72)';
     ctx.fillRect(0, 0, L, H);
   }
+  // Lueur de la lampe de tableau, posée au-dessus du cadre.
+  const lampe = ctx.createRadialGradient(L / 2, -60, 20, L / 2, -60, H * 0.95);
+  lampe.addColorStop(0, 'rgba(255, 248, 235, 0.16)');
+  lampe.addColorStop(1, 'rgba(255, 248, 235, 0)');
+  ctx.fillStyle = lampe;
+  ctx.fillRect(0, 0, L, H);
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, 18, H);
-  ctx.fillStyle = accent;
+  ctx.fillStyle = anneeLisible(oeuvre.annee);
   ctx.font = '700 120px system-ui, sans-serif';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(String(oeuvre.annee), 48, 140);
@@ -141,14 +153,23 @@ function dessinerToile(ctx, oeuvre, image) {
   if (oeuvre.auteur) ctx.fillText(decouper(ctx, oeuvre.auteur, L - 90)[0], 48, H - 30);
 }
 
-function creerTextureToile(oeuvre) {
+// uvGltf : les UV des .glb ont v=0 en haut (convention glTF), à l'inverse d'une PlaneGeometry.
+// Sans flipY=false sur ces surfaces, le texte s'affiche retourné.
+function texteCanvas(canvas, uvGltf) {
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.flipY = !uvGltf;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function creerTextureToile(oeuvre, uvGltf) {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 400;
   const ctx = canvas.getContext('2d');
   dessinerToile(ctx, oeuvre, null);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
+  const texture = texteCanvas(canvas, uvGltf);
   if (oeuvre.image) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -159,6 +180,89 @@ function creerTextureToile(oeuvre) {
     img.src = oeuvre.image;
   }
   return texture;
+}
+
+function creerTextureCartel(oeuvre, uvGltf) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 116;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0a0c1a';
+  ctx.fillRect(0, 0, 512, 116);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = anneeLisible(oeuvre.annee);
+  ctx.font = '700 44px system-ui, sans-serif';
+  ctx.fillText(String(oeuvre.annee), 20, 38);
+  ctx.fillStyle = '#f2f2f2';
+  ctx.font = '600 28px system-ui, sans-serif';
+  let titre = oeuvre.titre;
+  while (ctx.measureText(titre).width > 472 && titre.length > 4) titre = `${titre.slice(0, -2).trimEnd()}…`;
+  ctx.fillText(titre, 20, 86);
+  return texteCanvas(canvas, uvGltf);
+}
+
+// Champ d'énergie du portail : dégradé vertical, halo central, ondes lentes et bord lumineux.
+const SOMMET_PORTAIL = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const FRAGMENT_PORTAIL = /* glsl */ `
+  uniform vec3 uCouleur;
+  uniform float uTemps;
+  uniform float uIntensite;
+  uniform float uInverseV;
+  varying vec2 vUv;
+  void main() {
+    vec2 uv = vec2(vUv.x, mix(vUv.y, 1.0 - vUv.y, uInverseV));
+    vec2 c = (uv - vec2(0.5, 0.45)) * vec2(0.58, 1.0);
+    float r = length(c);
+    float bord = min(min(uv.x, 1.0 - uv.x) * 0.58, min(uv.y, 1.0 - uv.y));
+    float rim = exp(-bord * 55.0);
+    float coeur = smoothstep(0.55, 0.0, r);
+    float onde = sin(r * 34.0 - uTemps * 1.8 + sin(uv.x * 8.0 + uTemps * 0.6) * 1.4 + sin(uv.y * 5.0 - uTemps * 0.4));
+    float champ = pow(0.5 + 0.5 * onde, 6.0) * (0.35 + coeur);
+    float degrade = mix(0.35, 1.0, uv.y);
+    vec3 teinte = uCouleur * (0.18 + 0.75 * coeur * degrade + 0.45 * champ);
+    teinte += mix(uCouleur, vec3(1.0), 0.55) * rim * 1.3;
+    teinte += vec3(1.0) * pow(coeur, 3.0) * 0.25;
+    float alpha = clamp(0.55 + 0.35 * coeur + rim, 0.0, 1.0);
+    gl_FragColor = vec4(teinte * uIntensite, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
+function creerMateriauPortail(couleur, uvGltf) {
+  return new ShaderMaterial({
+    uniforms: {
+      uCouleur: { value: new Color(couleur) },
+      uTemps: { value: 0 },
+      uIntensite: { value: 1 },
+      uInverseV: { value: uvGltf ? 1 : 0 },
+    },
+    vertexShader: SOMMET_PORTAIL,
+    fragmentShader: FRAGMENT_PORTAIL,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+}
+
+// Les bandeaux « Accent » des .glb prennent la teinte de la planète.
+function teinterAccents(modeles, couleur) {
+  for (const modele of Object.values(modeles)) {
+    modele?.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of [].concat(o.material)) {
+        if (m.name !== 'Accent') continue;
+        m.color.copy(couleur).multiplyScalar(0.15);
+        m.emissive.copy(couleur);
+        m.emissiveIntensity = 1;
+      }
+    });
+  }
 }
 
 function creerEtiquette(texte) {
@@ -175,7 +279,7 @@ function creerEtiquette(texte) {
   ctx.fillText(texte, 256, 64, 480);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }));
   sprite.scale.set(2.6, 0.65, 1);
   return sprite;
 }
@@ -226,21 +330,29 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
     function monterScene(hote, modeles) {
       const salle = disposerSalle(planete.oeuvres.length, voisines.length);
       const couleurPlanete = new Color(couleurAnnee(planete.anneeMoyenne));
+      const leger = window.matchMedia('(max-width: 700px), (pointer: coarse)').matches;
+      teinterAccents(modeles, couleurPlanete);
 
       const scene = new Scene();
-      scene.background = new Color(0x05060d);
-      scene.fog = new Fog(0x05060d, 14, 40);
+      scene.background = new Color(0x04050b);
+      scene.fog = new Fog(0x04050b, 16, 42);
       const racine = new Group();
       scene.add(racine);
 
-      scene.add(new AmbientLight(0xffffff, 0.5));
-      scene.add(new HemisphereLight(couleurPlanete.clone().lerp(new Color(0xffffff), 0.5), 0x151833, 1.1));
-      const directe = new DirectionalLight(0xffffff, 1.2);
-      directe.position.set(4, 10, 6);
+      // Peu de lumière d'ambiance : le volume vient de la lumière du haut, des reflets de l'environnement et des bandeaux.
+      scene.add(new HemisphereLight(couleurPlanete.clone().lerp(new Color(0xffffff), 0.6), 0x07080f, 0.25));
+      const directe = new DirectionalLight(0xf4f1ff, 1.3);
+      directe.position.set(3, 12, 5);
       scene.add(directe);
-      const ambiance = new PointLight(couleurPlanete, 60, 24, 1.6);
-      ambiance.position.set(0, 4.5, 0);
-      scene.add(ambiance);
+      const contre = new DirectionalLight(couleurPlanete, 0.5);
+      contre.position.set(-4, 6, -8);
+      scene.add(contre);
+      const nbLampes = leger ? 1 : Math.min(3, Math.max(1, Math.round(salle.profondeur / 8)));
+      for (let i = 0; i < nbLampes; i++) {
+        const lampe = new PointLight(couleurPlanete, 22, 14, 2);
+        lampe.position.set(0, 4.8, ((i + 0.5) / nbLampes - 0.5) * salle.profondeur * 0.8);
+        scene.add(lampe);
+      }
 
       for (const d of salle.dalles) racine.add(placer(piece(modeles, 'sol'), { x: d.x, z: d.z }));
       for (const m of salle.murs) racine.add(placer(piece(modeles, 'mur'), m));
@@ -261,21 +373,30 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
           materiaux.push(o.material);
         });
         let toile = cadre.getObjectByName('Toile');
+        const uvGltf = Boolean(toile);
         if (!toile) {
           toile = new Mesh(new PlaneGeometry(1.6, 1), new MeshBasicMaterial());
           toile.position.set(0, 0.8, 0.05);
           cadre.add(toile);
-          materiaux.push(toile.material);
         }
-        const texture = creerTextureToile(oeuvre);
-        toile.material.dispose();
-        toile.material = new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
-        materiaux.push(toile.material);
+        const texte = (surface, map) => {
+          const ancien = materiaux.indexOf(surface.material);
+          if (ancien >= 0) materiaux.splice(ancien, 1);
+          surface.material.dispose();
+          surface.material = new MeshBasicMaterial({ map, transparent: true, toneMapped: false });
+          materiaux.push(surface.material);
+        };
+        texte(toile, creerTextureToile(oeuvre, uvGltf));
+        const cartel = cadre.getObjectByName('Cartel');
+        if (cartel?.isMesh) texte(cartel, creerTextureCartel(oeuvre, true));
+        // Le halo de survol déborde derrière le caisson du cadre.
         const halo = new Mesh(
-          new PlaneGeometry(1.95, 1.35),
-          new MeshBasicMaterial({ color: couleurAnnee(oeuvre.annee), transparent: true, opacity: 0, depthWrite: false }),
+          new PlaneGeometry(1.98, 1.2),
+          new MeshBasicMaterial({ color: couleurAnnee(oeuvre.annee), transparent: true, opacity: 0, depthWrite: false, toneMapped: false }),
         );
-        halo.position.copy(toile.position).add(new Vector3(0, 0, -0.02));
+        // Les .glb ont leurs positions figées dans les sommets : le centre de la toile est celui de sa géométrie.
+        toile.geometry.computeBoundingBox();
+        halo.position.copy(toile.geometry.boundingBox.getCenter(new Vector3())).add(toile.position).add(new Vector3(0, 0, -0.13));
         toile.parent.add(halo);
         toile.userData = { type: 'cadre', oeuvre, halo, normale: new Vector3(Math.sin(e.rotY), 0, Math.cos(e.rotY)), exposition: e };
         cibles.push(toile);
@@ -283,22 +404,20 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
         racine.add(cadre);
       });
 
+      const portails = [];
       voisines.forEach((voisine, i) => {
         const pos = salle.portes[i];
         const porte = placer(piece(modeles, 'porte'), pos);
         let portail = porte.getObjectByName('Portail');
+        const uvGltf = Boolean(portail);
         if (!portail) {
           portail = new Mesh(new PlaneGeometry(1.8, 3.2), new MeshBasicMaterial());
           portail.position.y = 1.6;
           porte.add(portail);
         }
-        portail.material = new MeshBasicMaterial({
-          color: couleurAnnee(voisine.anneeMoyenne),
-          transparent: true,
-          opacity: 0.55,
-          side: DoubleSide,
-          toneMapped: false,
-        });
+        portail.material.dispose();
+        portail.material = creerMateriauPortail(couleurAnnee(voisine.anneeMoyenne), uvGltf);
+        portails.push(portail.material);
         portail.userData = { type: 'portail', planeteId: voisine.id };
         const etiquette = creerEtiquette(voisine.nom);
         etiquette.position.set(0, 4.1, 0);
@@ -317,7 +436,15 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
 
       const camera = new PerspectiveCamera(70, 1, 0.1, 80);
       const renderer = new WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, leger ? 1.5 : 2));
+      renderer.outputColorSpace = SRGBColorSpace;
+      renderer.toneMapping = ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      const pmrem = new PMREMGenerator(renderer);
+      const environnement = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+      scene.environment = environnement;
+      scene.environmentIntensity = 0.22;
       const canvas = renderer.domElement;
       canvas.setAttribute('role', 'img');
       canvas.setAttribute(
@@ -381,7 +508,7 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
       const eclairer = (cible, actif) => {
         if (!cible) return;
         if (cible.userData.type === 'cadre') cible.userData.halo.material.opacity = actif ? 0.55 : 0;
-        else cible.material.opacity = actif ? 0.9 : 0.55;
+        else cible.material.uniforms.uIntensite.value = actif ? 1.6 : 1;
       };
       const survoler = (e) => {
         const cible = vol ? null : viser(e);
@@ -424,7 +551,12 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
       observateur.observe(hote);
       redimensionner();
 
+      const horloge = performance.now();
       renderer.setAnimationLoop(() => {
+        if (!actions.current.reduit) {
+          const t = (performance.now() - horloge) / 1000;
+          for (const m of portails) m.uniforms.uTemps.value = t;
+        }
         if (vol) {
           const t = Math.min((performance.now() - vol.debut) / (DUREE_S * 1000), 1);
           const k = t * t * (3 - 2 * t);
@@ -446,6 +578,7 @@ export default function Salle3D({ planete, galaxie, plage, reduit, onOuvrirOeuvr
         controles.dispose();
         appliquerPlage.current = null;
         liberer(scene);
+        environnement.dispose();
         renderer.dispose();
         canvas.remove();
       };
