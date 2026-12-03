@@ -22,7 +22,8 @@ const CLE_ANIMATIONS = 'animations-reduites';
 // L'API d'abord ; si elle ou Neo4j tombe, le fallback statique public/graph.json.
 async function chargerGraphe() {
   try {
-    const r = await fetch(`/api/graph?from=${ANNEE_MIN}&to=${ANNEE_MAX}`);
+    // Le driver Neo4j insiste ~60 s sur une base injoignable : on bascule sur le fallback bien avant.
+    const r = await fetch(`/api/graph?from=${ANNEE_MIN}&to=${ANNEE_MAX}`, { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return { ...(await r.json()), horsLigne: false };
   } catch {
