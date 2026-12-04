@@ -131,37 +131,6 @@ button[aria-pressed='true'] {
   inset: 0;
 }
 
-/* Filtre de dates */
-.filtre {
-  flex: 1 1 280px;
-  max-width: 460px;
-}
-
-.filtre-titre,
-.filtre-valeur {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--texte-doux);
-}
-
-.filtre-slider {
-  margin: 0.6rem 0.6rem 0.5rem;
-}
-
-.filtre .noUi-target {
-  background: #1d2142;
-  border-color: var(--bord);
-  box-shadow: none;
-}
-
-.filtre .noUi-connect {
-  background: linear-gradient(90deg, #4575b4, #ffffbf, #d73027);
-}
-
-.filtre .noUi-handle:focus-visible {
-  outline: 3px solid var(--focus);
-}
-
 /* Vue liste */
 .liste {
   height: 100%;

@@ -39,7 +39,7 @@ export default function FicheOeuvre({ oeuvre, voisins, onSelect, onClose }) {
       <p>{oeuvre.description}</p>
 
       {oeuvre.themes?.length > 0 && (
-        <ul className="fiche-themes" aria-label="Thèmes">
+        <ul className="fiche-themes" aria-label="Disciplines">
           {oeuvre.themes.map((t) => (
             <li key={t}>{t}</li>
           ))}

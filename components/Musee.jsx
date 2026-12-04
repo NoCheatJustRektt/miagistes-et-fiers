@@ -2,22 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import dynamic from 'next/dynamic';
-import FiltreDates from './FiltreDates';
 import VueListe from './VueListe';
 import FicheOeuvre from './FicheOeuvre';
 import { ANNEE_MIN, ANNEE_MAX } from '@/lib/annees';
-import { dansPlage, voisinsDe } from '@/lib/graphe';
+import { voisinsDe } from '@/lib/graphe';
 import { construireGalaxie } from '@/lib/galaxie';
 import { voyage, voyageInitial } from '@/lib/voyage';
 
-// 3d-force-graph / Three.js / GSAP ont besoin de `window` : jamais rendus côté serveur.
+// Three.js / GSAP ont besoin de `window` : jamais rendus côté serveur.
 const sansSSR = (charger, texte) =>
   dynamic(charger, { ssr: false, loading: () => <p className="message">{texte}</p> });
 const Espace3D = sansSSR(() => import('./Espace3D'), 'Allumage des moteurs…');
-const Salle3D = sansSSR(() => import('./Salle3D'), 'Ouverture de la salle…');
-const Hyperespace = sansSSR(() => import('./Hyperespace'), '');
+const Surface3D = sansSSR(() => import('./Surface3D'), 'Atterrissage…');
 
 const CLE_ANIMATIONS = 'animations-reduites';
+// Toute la période est exposée (le filtre de dates a été retiré de l'interface).
+const PLAGE = [ANNEE_MIN, ANNEE_MAX];
 
 // L'API d'abord ; si elle ou Neo4j tombe, le fallback statique public/graph.json.
 async function chargerGraphe() {
@@ -36,7 +36,6 @@ async function chargerGraphe() {
 export default function Musee() {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
-  const [plage, setPlage] = useState([ANNEE_MIN, ANNEE_MAX]);
   const [selectionId, setSelectionId] = useState(null);
   const [vue, setVue] = useState('3d');
   const [etat, dispatch] = useReducer(voyage, voyageInitial);
@@ -75,17 +74,14 @@ export default function Musee() {
   );
   const galaxie = useMemo(() => (donnees ? construireGalaxie(donnees) : null), [donnees]);
   const planete = (id) => galaxie?.planetes.find((p) => p.id === id) ?? null;
-  const sauter = useCallback((planeteId) => {
+  const atterrir = useCallback((planeteId) => {
     setSelectionId(null);
-    dispatch({ type: 'sauter', planeteId });
+    dispatch({ type: 'atterrir', planeteId });
   }, []);
-  const arriver = useCallback(() => dispatch({ type: 'arriver' }), []);
   const decoller = useCallback(() => {
     setSelectionId(null);
     dispatch({ type: 'decoller' });
   }, []);
-
-  const nbVisibles = donnees ? donnees.nodes.filter((n) => dansPlage(n, plage)).length : 0;
 
   return (
     <div className="musee">
@@ -98,8 +94,6 @@ export default function Musee() {
           <h1>Musée des réussites de l&apos;Humanité</h1>
           <p className="sous-titre">2006 – 2046 · Souvenirs du futur</p>
         </div>
-
-        <FiltreDates plage={plage} onChange={setPlage} nbVisibles={nbVisibles} />
 
         <div className="commandes">
           <button
@@ -130,39 +124,34 @@ export default function Musee() {
 
         {galaxie &&
           (vue === '3d' ? (
-            etat.phase === 'salle' ? (
-              <Salle3D
+            etat.phase === 'surface' ? (
+              <Surface3D
+                key={etat.planeteId}
                 planete={planete(etat.planeteId)}
                 galaxie={galaxie}
-                plage={plage}
+                plage={PLAGE}
                 reduit={animReduites}
+                pause={Boolean(selection)}
                 onOuvrirOeuvre={setSelectionId}
-                onSauter={sauter}
                 onDecoller={decoller}
               />
             ) : (
               <Espace3D
                 galaxie={galaxie}
-                plage={plage}
-                planeteCouranteId={etat.phase === 'saut' ? etat.depuis : etat.planeteId}
-                cibleId={etat.phase === 'saut' ? etat.vers : null}
+                plage={PLAGE}
+                planeteCouranteId={etat.planeteId}
                 reduit={animReduites}
-                onSauter={sauter}
+                onAtterrir={atterrir}
               />
             )
           ) : (
             <VueListe
               nodes={donnees.nodes}
-              plage={plage}
+              plage={PLAGE}
               selectionId={selectionId}
               onSelect={setSelectionId}
             />
           ))}
-
-        {etat.phase === 'saut' && vue === '3d' && (
-          <Hyperespace vers={planete(etat.vers)} reduit={animReduites} onFin={arriver} />
-        )}
-        {etat.phase === 'saut' && vue === 'liste' && <ArriveeImmediate onFin={arriver} />}
 
         {selection && (
           <FicheOeuvre
@@ -175,10 +164,4 @@ export default function Musee() {
       </main>
     </div>
   );
-}
-
-// En vue liste, pas d'animation : le saut aboutit tout de suite.
-function ArriveeImmediate({ onFin }) {
-  useEffect(onFin, [onFin]);
-  return null;
 }

@@ -1,1120 +1,648 @@
 'use client';
 
-// Chargé uniquement côté client (next/dynamic, ssr: false) : les imports Three.js/GSAP sont sûrs ici.
-import { useEffect, useMemo, useRef } from 'react';
-import ForceGraph3D from '3d-force-graph';
+// Vue Espace : une galaxie spirale où chaque discipline est une planète.
+// Le visiteur pilote un vaisseau (clavier, souris ou tactile) jusqu'à une planète puis atterrit.
+// Cliquer l'étiquette d'une planète engage le pilote automatique jusqu'à elle.
+// Chargé uniquement côté client (next/dynamic, ssr: false).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import SpriteText from 'three-spritetext';
-import gsap from 'gsap';
 import { couleurAnnee } from '@/lib/couleurs';
 import { dansPlage, idDe } from '@/lib/graphe';
+import { LIMITE_VOL, placerPlanetes } from '@/lib/carteGalaxie';
+import {
+  REGLAGES,
+  avancerVol,
+  commandesAutopilote,
+  commandesNeutres,
+  creerEtatVol,
+  ramenerDansLimite,
+  repousser,
+} from '@/lib/pilotage';
+import {
+  COULEUR_ACCENT,
+  appliquerEtatPlanete,
+  chargerModele,
+  clonerModele,
+  creerObjetPlanete,
+  creerTextureAnneau,
+  creerTexturePlume,
+  creerVaisseauRepli,
+  preparerVaisseau,
+  rayonPlanete,
+} from './espace/objets';
+import {
+  creerAlea,
+  creerCielLointain,
+  creerCoeurGalactique,
+  creerDisqueGalactique,
+  creerNebuleuses,
+  creerPoussiere,
+  libererScene,
+  mettreAJourEchellePoints,
+} from './espace/galaxie3d';
+import { creerRegulateur, ratioMaximal } from './espace/qualite';
 import styles from './Espace3D.module.css';
 
-const OPACITE_HORS_PLAGE = 0.1;
 const SEUIL_MOBILE = 700;
-const SEUIL_ANNEAU = 4;
-const DUREE_PIVOT_S = 0.6;
-const COULEUR_ACCENT = 0x7fb2ff;
-const COULEUR_REACTEUR = 0x62b4ff;
-const DIR_SOLEIL = new THREE.Vector3(180, 110, 140).normalize();
 const URL_MODELES = {
   planete: '/models/planete.glb',
   anneau: '/models/anneau.glb',
   vaisseau: '/models/vaisseau.glb',
 };
+const FOV_BASE = 70;
+const DUREE_ATTERRISSAGE_S = 1.4;
+const ECHELLE_VAISSEAU = 0.72;
+// Caméra de poursuite, dans le repère du vaisseau.
+const CAMERA_ARRIERE = 9.5;
+const CAMERA_HAUT = 2.4;
 
-const cacheModeles = new Map();
+// Distances autour d'une planète, en fonction de son rayon.
+const distancePortee = (rayon) => rayon * 3 + 26; // atterrissage possible
+const distanceArretAuto = (rayon) => rayon * 2.4 + 14; // le pilote automatique s'arrête ici
+const rayonSecurite = (rayon) => rayon * 1.25 + 2; // le vaisseau ne descend pas plus bas
 
-const echapper = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const CODES_VOL = new Set([
+  'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'ShiftLeft', 'ShiftRight', 'Space',
+]);
+// Libellés de secours (AZERTY / QWERTY) si le navigateur ne donne pas la disposition du clavier.
+const LIBELLES_DEFAUT = { KeyW: 'Z/W', KeyS: 'S', KeyA: 'Q/A', KeyD: 'D', KeyQ: 'A/Q', KeyE: 'E', KeyR: 'R', KeyF: 'F', KeyL: 'L', KeyH: 'H' };
 
 const formaterPeriode = (p) => (p.anneeMin === p.anneeMax ? `${p.anneeMin}` : `${p.anneeMin}–${p.anneeMax}`);
-
-const formaterNbOeuvres = (n) => `${n} œuvre${n > 1 ? 's' : ''}`;
-
+const formaterDistance = (u) => `${Math.round(u).toLocaleString('fr-FR')} al`;
 const estPlaneteActive = (planete, plage) => planete.oeuvres.some((o) => dansPlage(o, plage));
+const estInteractif = (el) =>
+  Boolean(el?.closest?.('input, textarea, select, button, a[href], [role="slider"], [contenteditable="true"]'));
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
-const rayonPlanete = (planete) => 4.2 + Math.sqrt(Math.max(1, planete.oeuvres.length)) * 2.1;
-
-function graineDepuisTexte(texte) {
-  let h = 2166136261;
-  const s = String(texte ?? '');
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) % 10000) / 100;
+function regarder(depuis, vers) {
+  const m = new THREE.Matrix4().lookAt(depuis, vers, new THREE.Vector3(0, 1, 0));
+  return new THREE.Quaternion().setFromRotationMatrix(m);
 }
 
-function formaterInfobulleRoute(route, parId) {
-  const nomA = parId.get(idDe(route.source))?.nom ?? idDe(route.source);
-  const nomB = parId.get(idDe(route.target))?.nom ?? idDe(route.target);
-  const raisons = [...new Set((route.liens ?? []).map((l) => l.raison).filter(Boolean))];
-  const titre = `<strong>${echapper(nomA)} ↔ ${echapper(nomB)}</strong>`;
-  if (raisons.length === 0) {
-    const n = route.liens?.length ?? 0;
-    return `${titre}<br/>${n} lien${n > 1 ? 's' : ''}`;
-  }
-  const lignes = raisons.map((r) => `<li>${echapper(r)}</li>`).join('');
-  return `${titre}<ul style="margin:4px 0 0;padding-left:16px">${lignes}</ul>`;
-}
+export default function Espace3D({ galaxie, plage, planeteCouranteId, cibleId, reduit, onAtterrir }) {
+  const hoteRef = useRef(null);
+  const etiquettesRef = useRef(new Map());
+  const vitesseRef = useRef(null);
+  const gazRef = useRef(null);
+  const gazTexteRef = useRef(null);
+  const boostRef = useRef(null);
+  const joystickRef = useRef(null);
+  const manetteRef = useRef(null);
 
-async function chargerModele(loader, url) {
-  if (cacheModeles.has(url)) return cacheModeles.get(url);
-  try {
-    const gltf = await loader.loadAsync(url);
-    cacheModeles.set(url, gltf.scene);
-    return gltf.scene;
-  } catch {
-    return null;
-  }
-}
+  const [pret, setPret] = useState(false);
+  const [hud, setHud] = useState({ portee: null, autopilote: null, atterrissage: null, horsLimite: false });
+  const [aideOuverte, setAideOuverte] = useState(false);
+  const [annonce, setAnnonce] = useState('');
+  const [libelles, setLibelles] = useState(LIBELLES_DEFAUT);
 
-// Clone géométries et matériaux pour isoler chaque instance : three-forcegraph dispose les objets lors d'un refresh.
-function clonerModele(modele) {
-  const clone = modele.clone(true);
-  clone.traverse((enfant) => {
-    if (!enfant.isMesh) return;
-    if (enfant.geometry) enfant.geometry = enfant.geometry.clone();
-    if (Array.isArray(enfant.material)) {
-      enfant.material = enfant.material.map((m) => m.clone());
-    } else if (enfant.material) {
-      enfant.material = enfant.material.clone();
-    }
-  });
-  return clone;
-}
+  // État partagé avec la boucle de rendu (modifié par les gestionnaires, lu à chaque image).
+  const controleRef = useRef({ autopilote: null, atterrissage: null, demandeAtterrissage: false });
+  const entreesRef = useRef({ touches: new Set(), pointeur: null, tactile: {} });
+  const sceneRef = useRef(null);
 
-function libererMateriau(mat) {
-  if (!mat) return;
-  if (Array.isArray(mat)) {
-    mat.forEach(libererMateriau);
-    return;
-  }
-  if (mat.map && !mat.map.userData?.partagee) mat.map.dispose();
-  mat.dispose();
-}
-
-function libererObjet(obj) {
-  if (!obj) return;
-  obj.traverse((enfant) => {
-    if (enfant.geometry) enfant.geometry.dispose();
-    if (enfant.material) libererMateriau(enfant.material);
-  });
-}
-
-function listerMateriaux(racine) {
-  const resultats = [];
-  racine.traverse((enfant) => {
-    if (!enfant.isMesh || !enfant.material) return;
-    const liste = Array.isArray(enfant.material) ? enfant.material : [enfant.material];
-    for (const mat of liste) resultats.push(mat);
-  });
-  return resultats;
-}
-
-function creerTextureAnneau() {
-  const largeur = 512;
-  const hauteur = 4;
-  const canvas = document.createElement('canvas');
-  canvas.width = largeur;
-  canvas.height = hauteur;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(largeur, hauteur);
-
-  for (let x = 0; x < largeur; x++) {
-    const u = x / (largeur - 1);
-    const fonduBords = Math.min(1, u / 0.06) * Math.min(1, (1 - u) / 0.05);
-
-    // Enveloppe en zones type Saturne : voile C, anneau B dense, division de Cassini, anneau A, filet F.
-    let densite = 0.0;
-    if (u < 0.19) {
-      densite = 0.24 + 0.14 * (u / 0.19);
-    } else if (u < 0.565) {
-      densite = 0.62 + 0.24 * Math.sin(((u - 0.19) / 0.375) * Math.PI);
-    } else if (u < 0.65) {
-      densite = 0.04;
-    } else if (u < 0.88) {
-      densite = 0.44 + 0.12 * Math.sin(((u - 0.65) / 0.23) * Math.PI);
-    } else if (u < 0.925) {
-      densite = 0.06;
-    } else {
-      densite = 0.34;
-    }
-
-    // Stries concentriques fines à plusieurs fréquences pour évoquer les ondes de glace.
-    const stries =
-      0.74 +
-      0.16 * Math.sin(u * 145.0) +
-      0.08 * Math.sin(u * 340.0 + 1.4) +
-      0.06 * Math.cos(u * 610.0 + 0.5);
-
-    const alpha = Math.max(0, Math.min(1, densite * stries * fonduBords));
-    const lum = Math.min(1, 0.78 + 0.22 * stries);
-    const r = Math.round(lum * 246);
-    const g = Math.round(lum * 248);
-    const b = Math.round(Math.min(1, lum * 1.04) * 255);
-    const a = Math.round(alpha * 255);
-
-    for (let y = 0; y < hauteur; y++) {
-      const idx = (y * largeur + x) * 4;
-      img.data[idx] = r;
-      img.data[idx + 1] = g;
-      img.data[idx + 2] = b;
-      img.data[idx + 3] = a;
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.userData.partagee = true;
-  return texture;
-}
-
-function creerTexturePlume() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  // V=1 à la tuyère (base du cône), V=0 à la pointe du panache.
-  const degrade = ctx.createLinearGradient(0, 0, 0, 128);
-  degrade.addColorStop(0.0, 'rgba(120, 195, 255, 0)');
-  degrade.addColorStop(0.42, 'rgba(98, 180, 255, 0.35)');
-  degrade.addColorStop(0.82, 'rgba(180, 228, 255, 0.85)');
-  degrade.addColorStop(1.0, 'rgba(245, 252, 255, 1)');
-  ctx.fillStyle = degrade;
-  ctx.fillRect(0, 0, 32, 128);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.userData.partagee = true;
-  return texture;
-}
-
-// Ajoute bandes atmosphériques, grain de relief, contraste océan/continent et rim Fresnel côté jour
-// directement dans le MeshStandardMaterial pour garder un rendu net à toute distance sans texture lourde.
-function appliquerShaderPlanete(mat, graine, couleurBase) {
-  const teinteAtmo = couleurBase.clone().lerp(new THREE.Color(0xd8ecff), 0.42);
-  mat.customProgramCacheKey = () => 'planete-surface-v1';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uGraine = { value: graine };
-    shader.uniforms.uSoleilDir = { value: DIR_SOLEIL };
-    shader.uniforms.uTeinteAtmo = { value: teinteAtmo };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vPosLocale;
-        varying vec3 vNormMonde;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vPosLocale = normalize(position);
-        vNormMonde = normalize(mat3(modelMatrix) * objectNormal);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uGraine;
-        uniform vec3 uSoleilDir;
-        uniform vec3 uTeinteAtmo;
-        varying vec3 vPosLocale;
-        varying vec3 vNormMonde;
-
-        float hachage3(vec3 p) {
-          p = fract(p * 0.3183099 + vec3(0.11, 0.17, 0.23));
-          p *= 17.0;
-          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-        }
-
-        float bruit3(vec3 x) {
-          vec3 i = floor(x);
-          vec3 f = fract(x);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(mix(hachage3(i + vec3(0,0,0)), hachage3(i + vec3(1,0,0)), f.x),
-                mix(hachage3(i + vec3(0,1,0)), hachage3(i + vec3(1,1,0)), f.x), f.y),
-            mix(mix(hachage3(i + vec3(0,0,1)), hachage3(i + vec3(1,0,1)), f.x),
-                mix(hachage3(i + vec3(0,1,1)), hachage3(i + vec3(1,1,1)), f.x), f.y),
-            f.z
-          );
-        }
-
-        float fbm3(vec3 p) {
-          float v = 0.0;
-          float a = 0.52;
-          for (int i = 0; i < 3; i++) {
-            v += a * bruit3(p);
-            p = p * 2.12 + vec3(13.7, 7.3, 5.1);
-            a *= 0.48;
-          }
-          return v;
-        }`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        vec3 pPlanete = normalize(vPosLocale);
-        vec3 decalGraine = vec3(uGraine * 1.13, uGraine * 0.71, uGraine * 1.49);
-        float motif = fbm3(pPlanete * 3.2 + decalGraine);
-        float detail = fbm3(pPlanete * 8.5 + decalGraine * 0.5);
-        float bandes = 0.5 + 0.5 * sin(pPlanete.y * (9.5 + mod(uGraine, 6.0)) + motif * 5.2);
-        float nuages = smoothstep(0.58, 0.84, fbm3(pPlanete * vec3(2.8, 5.2, 2.8) + decalGraine * 1.7));
-        float calotte = smoothstep(0.80, 0.96, abs(pPlanete.y) + (motif - 0.5) * 0.12);
-        float modulation = mix(0.76, 1.16, 0.55 * motif + 0.30 * bandes + 0.15 * detail);
-        diffuseColor.rgb *= modulation;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.25, vec3(0.95, 0.97, 1.0), 0.35), nuages * 0.24 + calotte * 0.22);`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        float zoneLisse = smoothstep(0.52, 0.32, motif);
-        roughnessFactor = clamp(mix(0.82, 0.40, zoneLisse), 0.28, 0.92);`,
-      )
-      .replace(
-        'vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;',
-        `vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;
-        float ndotl = dot(normalize(vNormMonde), uSoleilDir);
-        float fresnel = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 3.0);
-        float limbeJour = smoothstep(-0.22, 0.55, ndotl);
-        float terminateur = exp(-pow((ndotl + 0.03) * 4.8, 2.0));
-        outgoingLight += uTeinteAtmo * (fresnel * limbeJour * 0.56 + terminateur * 0.12);`,
-      );
-  };
-}
-
-function creerCoquilleAtmosphere(couleur, segments) {
-  const couleurAtmo = couleur.clone().lerp(new THREE.Color(0xcce4ff), 0.38);
-  const materiau = new THREE.ShaderMaterial({
-    uniforms: {
-      uCouleur: { value: couleurAtmo },
-      uSoleilDir: { value: DIR_SOLEIL },
-      uOpacite: { value: 1.0 },
-    },
-    vertexShader: `
-      varying vec3 vNormVue;
-      varying vec3 vDirVue;
-      varying vec3 vNormMonde;
-      void main() {
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vNormVue = normalize(normalMatrix * normal);
-        vDirVue = normalize(-mvPos.xyz);
-        vNormMonde = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uCouleur;
-      uniform vec3 uSoleilDir;
-      uniform float uOpacite;
-      varying vec3 vNormVue;
-      varying vec3 vDirVue;
-      varying vec3 vNormMonde;
-      void main() {
-        // Sur BackSide, -dot(N, V) vaut 0 au bord extérieur de la coquille (fondu nul) et ~0,51 au ras de la planète.
-        float profondeur = clamp(-dot(normalize(vNormVue), normalize(vDirVue)), 0.0, 1.0);
-        float halo = pow(smoothstep(0.0, 0.52, profondeur), 2.6);
-        float eclairement = mix(0.14, 1.0, smoothstep(-0.35, 0.55, dot(normalize(vNormMonde), uSoleilDir)));
-        float alpha = halo * eclairement * 0.68 * uOpacite;
-        gl_FragColor = vec4(uCouleur * 1.15, alpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.BackSide,
-    toneMapped: false,
-  });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.16, segments, segments), materiau);
-  mesh.name = 'Atmosphere';
-  return { mesh, materiau };
-}
-
-function creerPlaneteRepli(segments) {
-  const groupe = new THREE.Group();
-  const sphere = new THREE.Mesh(
-    new THREE.SphereGeometry(1, segments, segments),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.06 }),
-  );
-  sphere.name = 'Surface';
-  groupe.add(sphere);
-  return groupe;
-}
-
-function creerAnneauRepli(segments) {
-  const groupe = new THREE.Group();
-  const ri = 1.28;
-  const re = 1.98;
-  const geometrie = new THREE.RingGeometry(ri, re, segments * 2);
-  // UV radiales u dans [0, 1] alignées sur anneau.glb pour la CanvasTexture striée.
-  const pos = geometrie.attributes.position;
-  const uv = geometrie.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    const r = Math.hypot(pos.getX(i), pos.getY(i));
-    uv.setXY(i, Math.max(0, Math.min(1, (r - ri) / (re - ri))), 0.5);
-  }
-  uv.needsUpdate = true;
-  geometrie.rotateX(-Math.PI / 2);
-  const anneau = new THREE.Mesh(
-    geometrie,
-    new THREE.MeshStandardMaterial({
-      color: 0xe6eeff,
-      roughness: 0.52,
-      metalness: 0.08,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.76,
-    }),
-  );
-  anneau.name = 'Anneau';
-  groupe.add(anneau);
-  return groupe;
-}
-
-function creerVaisseauRepli() {
-  const groupe = new THREE.Group();
-  const geomCoque = new THREE.ConeGeometry(0.75, 4.0, 8);
-  geomCoque.rotateX(-Math.PI / 2);
-  const coque = new THREE.Mesh(
-    geomCoque,
-    new THREE.MeshStandardMaterial({ color: 0xcbd6f2, roughness: 0.3, metalness: 0.65 }),
-  );
-  coque.name = 'Coque';
-
-  const geomReacteurs = new THREE.CylinderGeometry(0.4, 0.48, 0.32, 12);
-  geomReacteurs.rotateX(Math.PI / 2);
-  const reacteurs = new THREE.Mesh(
-    geomReacteurs,
-    new THREE.MeshStandardMaterial({
-      color: 0x99cdff,
-      emissive: COULEUR_REACTEUR,
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
-    }),
-  );
-  reacteurs.name = 'Reacteurs';
-  reacteurs.position.z = 1.95;
-
-  groupe.add(coque, reacteurs);
-  return groupe;
-}
-
-function creerPanache(rayon, longueur, couleur, opacite, texturePlume) {
-  // Base du cône à z = 0, pointe vers +Z : un scale.z étire uniquement la flamme vers l'arrière.
-  const geom = new THREE.ConeGeometry(rayon, longueur, 16, 1, true);
-  geom.rotateX(Math.PI / 2);
-  geom.translate(0, 0, longueur / 2);
-  const mat = new THREE.MeshBasicMaterial({
-    color: couleur,
-    map: texturePlume,
-    transparent: true,
-    opacity: opacite,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  return new THREE.Mesh(geom, mat);
-}
-
-function preparerVaisseau(modele, texturePlume, estRepli = false) {
-  const cibleCoque = modele.getObjectByName('Coque');
-  if (cibleCoque) {
-    for (const mat of listerMateriaux(cibleCoque)) {
-      if ('envMapIntensity' in mat) mat.envMapIntensity = 1.25;
-    }
-  }
-
-  const cibleReacteurs = modele.getObjectByName('Reacteurs');
-  const materiauxReacteurs = (cibleReacteurs ? listerMateriaux(cibleReacteurs) : []).map((mat) => {
-    if (mat.emissive && mat.emissive.getHex() === 0) {
-      mat.emissive.setHex(COULEUR_REACTEUR);
-    }
-    const intensiteBase = mat.emissiveIntensity > 0 ? Math.max(mat.emissiveIntensity, 2.0) : 2.0;
-    if ('emissiveIntensity' in mat) mat.emissiveIntensity = intensiteBase;
-    return { mat, intensiteBase };
-  });
-
-  const groupeLueur = new THREE.Group();
-  const panaches = [];
-  const materiauxLueur = [];
-
-  if (estRepli) {
-    const pivot = new THREE.Group();
-    pivot.position.set(0, 0, 2.05);
-    const ext = creerPanache(0.4, 1.35, COULEUR_REACTEUR, 0.55, texturePlume);
-    pivot.add(ext);
-    groupeLueur.add(pivot);
-    panaches.push(pivot);
-    materiauxLueur.push({ mat: ext.material, baseOpacity: 0.55 });
-  } else {
-    // Coordonnées des deux tuyères de vaisseau.glb (X_NACELLE=±0.56, Y_TUYERE=-1.46 -> +1.46 glTF).
-    for (const sgn of [-1, 1]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(sgn * 0.56, -0.01, 1.4);
-      const ext = creerPanache(0.145, 1.05, COULEUR_REACTEUR, 0.58, texturePlume);
-      const coeur = creerPanache(0.08, 0.72, 0xd8f1ff, 0.78, texturePlume);
-      pivot.add(ext, coeur);
-      groupeLueur.add(pivot);
-      panaches.push(pivot);
-      materiauxLueur.push({ mat: ext.material, baseOpacity: 0.58 }, { mat: coeur.material, baseOpacity: 0.78 });
-    }
-  }
-
-  modele.add(groupeLueur);
-  return { modele, materiauxReacteurs, panaches, materiauxLueur };
-}
-
-function creerTextureEtoile() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 32;
-  const ctx = canvas.getContext('2d');
-  const degrade = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  degrade.addColorStop(0, 'rgba(255,255,255,1)');
-  degrade.addColorStop(0.35, 'rgba(225,238,255,0.8)');
-  degrade.addColorStop(1, 'rgba(225,238,255,0)');
-  ctx.fillStyle = degrade;
-  ctx.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(canvas);
-}
-
-function creerChampEtoiles(nbEtoiles) {
-  const positions = new Float32Array(nbEtoiles * 3);
-  const couleurs = new Float32Array(nbEtoiles * 3);
-  const palette = [
-    new THREE.Color('#f5f7ff'),
-    new THREE.Color('#b9d4ff'),
-    new THREE.Color('#ffe7b8'),
-    new THREE.Color('#d8d2ff'),
-  ];
-
-  // Générateur déterministe pour un ciel équilibré d'une visite à l'autre.
-  let graine = 20260406;
-  const alea = () => {
-    graine = (graine * 1664525 + 1013904223) >>> 0;
-    return graine / 4294967296;
-  };
-
-  for (let i = 0; i < nbEtoiles; i++) {
-    const theta = alea() * Math.PI * 2;
-    const cosPhi = 2 * alea() - 1;
-    const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
-    const rayon = 800 + alea() * 1400;
-    positions[i * 3] = rayon * sinPhi * Math.cos(theta);
-    positions[i * 3 + 1] = rayon * cosPhi;
-    positions[i * 3 + 2] = rayon * sinPhi * Math.sin(theta);
-
-    const teinte = palette[Math.floor(alea() * palette.length)];
-    const eclat = 0.65 + alea() * 0.35;
-    couleurs[i * 3] = teinte.r * eclat;
-    couleurs[i * 3 + 1] = teinte.g * eclat;
-    couleurs[i * 3 + 2] = teinte.b * eclat;
-  }
-
-  const geometrie = new THREE.BufferGeometry();
-  geometrie.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometrie.setAttribute('color', new THREE.BufferAttribute(couleurs, 3));
-
-  const texture = creerTextureEtoile();
-  const materiau = new THREE.PointsMaterial({
-    size: 11,
-    map: texture,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.95,
-    depthWrite: false,
-    sizeAttenuation: true,
-    toneMapped: false,
-  });
-
-  const points = new THREE.Points(geometrie, materiau);
-  points.frustumCulled = false;
-  return {
-    points,
-    liberer() {
-      geometrie.dispose();
-      materiau.dispose();
-      texture.dispose();
-    },
-  };
-}
-
-function appliquerEtatPlanete(ctrl, active, courante) {
-  const facteur = active ? 1 : OPACITE_HORS_PLAGE;
-  for (const { mat, baseOpacity, toujoursTransparent } of ctrl.materiaux) {
-    const opacite = active ? baseOpacity : Math.min(baseOpacity, OPACITE_HORS_PLAGE);
-    const transparent = toujoursTransparent || opacite < 1;
-    if (mat.transparent !== transparent) {
-      mat.transparent = transparent;
-      mat.needsUpdate = true;
-    }
-    mat.opacity = opacite;
-    mat.depthWrite = !transparent;
-  }
-
-  if (ctrl.atmoMat) {
-    ctrl.atmoMat.uniforms.uOpacite.value = active ? 1.0 : OPACITE_HORS_PLAGE;
-  }
-
-  ctrl.label.material.opacity = facteur;
-  ctrl.halo.visible = courante;
-  for (const { mat, baseOpacity } of ctrl.materiauxHalo) {
-    mat.opacity = active ? baseOpacity : baseOpacity * 0.35;
-  }
-}
-
-function creerObjetPlanete(planete, { modeles, textureAnneau, segments, active, courante }) {
-  const rayon = rayonPlanete(planete);
-  const couleur = new THREE.Color(couleurAnnee(planete.anneeMoyenne));
-  const graine = graineDepuisTexte(planete.id ?? planete.nom);
-  const groupe = new THREE.Group();
-  const corps = new THREE.Group();
-  corps.scale.setScalar(rayon);
-
-  const materiaux = [];
-  const modelePlanete = modeles.planete ? clonerModele(modeles.planete) : creerPlaneteRepli(segments);
-  const cibleSurface = modelePlanete.getObjectByName('Surface') ?? modelePlanete;
-  cibleSurface.traverse((enfant) => {
-    if (!enfant.isMesh || !enfant.material) return;
-    const liste = Array.isArray(enfant.material) ? enfant.material : [enfant.material];
-    const aCouleurSommet = Boolean(enfant.geometry?.attributes?.color);
-    for (const mat of liste) {
-      if (mat.color) mat.color.copy(couleur);
-      if (mat.emissive) {
-        mat.emissive.copy(couleur);
-        // Émissif discret : préserve la lisibilité du terminateur jour/nuit sous l'éclairage solaire.
-        mat.emissiveIntensity = 0.05;
-      }
-      if ('roughness' in mat) mat.roughness = 0.72;
-      if ('metalness' in mat) mat.metalness = 0.05;
-      if ('envMapIntensity' in mat) mat.envMapIntensity = 0.25;
-      if (aCouleurSommet) mat.vertexColors = true;
-      appliquerShaderPlanete(mat, graine, couleur);
-      mat.needsUpdate = true;
-    }
-  });
-  for (const mat of listerMateriaux(modelePlanete)) {
-    materiaux.push({ mat, baseOpacity: mat.opacity ?? 1, toujoursTransparent: false });
-  }
-  corps.add(modelePlanete);
-
-  const { mesh: atmosphere, materiau: atmoMat } = creerCoquilleAtmosphere(couleur, segments);
-  corps.add(atmosphere);
-
-  const aAnneau = planete.oeuvres.length >= SEUIL_ANNEAU;
-  if (aAnneau) {
-    const modeleAnneau = modeles.anneau ? clonerModele(modeles.anneau) : creerAnneauRepli(segments);
-    const teinteAnneau = new THREE.Color(0xebf2ff).lerp(couleur, 0.36);
-    const cibleAnneau = modeleAnneau.getObjectByName('Anneau') ?? modeleAnneau;
-    for (const mat of listerMateriaux(cibleAnneau)) {
-      if (mat.color) mat.color.copy(teinteAnneau);
-      mat.map = textureAnneau;
-      mat.transparent = true;
-      mat.depthWrite = false;
-      mat.side = THREE.DoubleSide;
-      if ('roughness' in mat) mat.roughness = 0.52;
-      if ('metalness' in mat) mat.metalness = 0.08;
-      if ('envMapIntensity' in mat) mat.envMapIntensity = 0.35;
-      mat.needsUpdate = true;
-      const baseOpacity = Math.min(0.82, Math.max(0.32, (mat.opacity ?? 0.65) * 1.15));
-      materiaux.push({ mat, baseOpacity, toujoursTransparent: true });
-    }
-    const inclinaison = 0.22 + (graine % 1) * 0.22;
-    const roulis = -0.28 + ((graine * 1.7) % 1) * 0.56;
-    modeleAnneau.rotation.set(inclinaison, 0, roulis);
-    corps.add(modeleAnneau);
-  }
-
-  // Halo distinct de l'anneau planétaire pour signaler la planète d'où l'on vient.
-  const halo = new THREE.Group();
-  const rayonHalo = aAnneau ? 2.22 : 1.44;
-  const matTore = new THREE.MeshBasicMaterial({
-    color: COULEUR_ACCENT,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const tore = new THREE.Mesh(new THREE.TorusGeometry(rayonHalo, 0.042, 10, segments * 2), matTore);
-  tore.rotation.set(Math.PI / 2 - 0.18, 0, 0.18);
-
-  const matAura = new THREE.MeshBasicMaterial({
-    color: COULEUR_ACCENT,
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-    side: THREE.BackSide,
-    toneMapped: false,
-  });
-  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.18, 16, 16), matAura);
-  halo.add(tore, aura);
-  corps.add(halo);
-
-  // L'année reste toujours écrite en texte au-dessus de la planète (accessibilité daltonisme).
-  const label = new SpriteText(
-    `${planete.nom} · ${formaterPeriode(planete)}\n${formaterNbOeuvres(planete.oeuvres.length)}`,
-    3.8,
-    '#f2f2f2',
-  );
-  label.fontFace = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-  label.fontWeight = '600';
-  label.backgroundColor = 'rgba(5, 6, 13, 0.78)';
-  label.borderColor = couleurAnnee(planete.anneeMoyenne);
-  label.borderWidth = 0.35;
-  label.borderRadius = 1.6;
-  label.padding = [2.4, 1.3];
-  label.material.depthWrite = false;
-  label.material.toneMapped = false;
-  label.position.set(0, rayon + 6.2, 0);
-
-  groupe.add(corps, label);
-
-  const ctrl = {
-    corps,
-    label,
-    halo,
-    atmoMat,
-    materiaux,
-    materiauxHalo: [
-      { mat: matTore, baseOpacity: 0.92 },
-      { mat: matAura, baseOpacity: 0.18 },
-    ],
-  };
-  appliquerEtatPlanete(ctrl, active, courante);
-
-  return { groupe, ctrl };
-}
-
-export default function Espace3D({ galaxie, plage, planeteCouranteId, cibleId, reduit, onSauter }) {
-  const conteneurRef = useRef(null);
-  const grapheRef = useRef(null);
-  const objetsPlanetesRef = useRef(new Map());
-  const vaisseauRef = useRef(null);
-  const cameraInitialiseeRef = useRef(false);
-  const tweensSautRef = useRef([]);
-  const mobileRef = useRef(false);
-
-  const onSauterRef = useRef(onSauter);
-  const plageRef = useRef(plage);
-  const planeteCouranteIdRef = useRef(planeteCouranteId);
-  const cibleIdRef = useRef(cibleId);
-  const reduitRef = useRef(reduit);
-  const appliquerSautRef = useRef(() => {});
-
+  const propsRef = useRef({});
   useEffect(() => {
-    onSauterRef.current = onSauter;
-    plageRef.current = plage;
-    planeteCouranteIdRef.current = planeteCouranteId;
-    cibleIdRef.current = cibleId;
-    reduitRef.current = reduit;
+    propsRef.current = { plage, reduit, cibleId, onAtterrir };
   });
 
-  // Création de la scène 3D (une fois par galaxie).
+  const positions = useMemo(() => placerPlanetes(galaxie.planetes), [galaxie.planetes]);
+  const nomDe = useCallback((id) => galaxie.planetes.find((p) => p.id === id)?.nom ?? '', [galaxie.planetes]);
+
+  // Disposition réelle du clavier (Chrome, Edge) pour afficher Z ou W selon le cas.
   useEffect(() => {
-    const el = conteneurRef.current;
-    if (!el) return undefined;
-
-    let demonte = false;
-    cameraInitialiseeRef.current = false;
-    objetsPlanetesRef.current.clear();
-
-    const mobile = window.innerWidth < SEUIL_MOBILE;
-    mobileRef.current = mobile;
-    const segments = mobile ? 16 : 28;
-    const modeles = { planete: null, anneau: null, vaisseau: null };
-    const textureAnneau = creerTextureAnneau();
-    const texturePlume = creerTexturePlume();
-
-    const donnees = structuredClone({ nodes: galaxie.planetes, links: galaxie.routes });
-    const parId = new Map(donnees.nodes.map((n) => [n.id, n]));
-
-    const construireNoeud = (planete) => {
-      const { groupe, ctrl } = creerObjetPlanete(planete, {
-        modeles,
-        textureAnneau,
-        segments,
-        active: estPlaneteActive(planete, plageRef.current),
-        courante: planete.id === planeteCouranteIdRef.current,
-      });
-      objetsPlanetesRef.current.set(planete.id, ctrl);
-      return groupe;
-    };
-
-    const graphe = new ForceGraph3D(el, { controlType: 'orbit' })
-      .graphData(donnees)
-      .backgroundColor('#05060d')
-      .showNavInfo(false)
-      .enableNodeDrag(false)
-      .warmupTicks(120)
-      .cooldownTicks(1)
-      .nodeThreeObject(construireNoeud)
-      .nodeThreeObjectExtend(false)
-      .nodeLabel((n) => `<strong>${echapper(n.nom)}</strong> · ${formaterPeriode(n)} (${formaterNbOeuvres(n.oeuvres.length)})`)
-      .linkOpacity(1)
-      .linkWidth((l) => 0.45 + Math.min(l.liens?.length ?? 1, 6) * 0.4)
-      .linkHoverPrecision(3)
-      .linkLabel((l) => formaterInfobulleRoute(l, parId))
-      .linkDirectionalParticleSpeed(0.004)
-      .linkDirectionalParticleWidth(1.5)
-      .linkDirectionalParticleColor(() => 'rgba(185, 220, 255, 0.9)')
-      .onNodeClick((n) => onSauterRef.current(n.id))
-      .width(el.clientWidth)
-      .height(el.clientHeight);
-
-    graphe.d3Force('link')?.distance(72);
-    graphe.d3Force('charge')?.strength(-220);
-    // Rappel gravitationnel doux : évite que des composantes connexes sans route entre elles ne s'éloignent à l'infini.
-    graphe.d3Force('gravite', (alpha) => {
-      for (const n of donnees.nodes) {
-        n.vx -= (n.x ?? 0) * alpha * 0.08;
-        n.vy -= (n.y ?? 0) * alpha * 0.14;
-        n.vz -= (n.z ?? 0) * alpha * 0.08;
-      }
-    });
-
-    const renderer = graphe.renderer();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-
-    const scene = graphe.scene();
-    const camera = graphe.camera();
-
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmrem.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    scene.environment = envRT.texture;
-
-    // Remplace l'AmbientLight(Math.PI) par défaut de 3d-force-graph par un soleil directionnel qui sculpte les planètes.
-    const soleil = new THREE.DirectionalLight(0xfff4e2, 3.2);
-    soleil.position.copy(DIR_SOLEIL).multiplyScalar(300);
-    const contreJour = new THREE.DirectionalLight(0x4b79cc, 0.45);
-    contreJour.position.copy(DIR_SOLEIL).multiplyScalar(-240);
-    const ambiante = new THREE.HemisphereLight(0x324672, 0x080c18, 0.36);
-    graphe.lights([soleil, contreJour, ambiante]);
-
-    const controls = graphe.controls();
-    if (controls && 'enableDamping' in controls) {
-      controls.enableDamping = true;
-      controls.dampingFactor = 0.08;
-    }
-
-    const etoiles = creerChampEtoiles(mobile ? 700 : 2200);
-    scene.add(etoiles.points);
-
-    // Three.js ne rend les enfants de la caméra (le vaisseau) que si la caméra est dans la scène.
-    scene.add(camera);
-    const vaisseauAncre = new THREE.Group();
-    vaisseauAncre.position.set(0, mobile ? -2.4 : -3.6, mobile ? -12.5 : -11.5);
-    vaisseauAncre.scale.setScalar(mobile ? 0.58 : 0.72);
-    vaisseauAncre.rotation.x = 0.22;
-
-    const vaisseauPivot = new THREE.Group();
-    const vaisseauActif = preparerVaisseau(creerVaisseauRepli(), texturePlume, true);
-    vaisseauPivot.add(vaisseauActif.modele);
-    vaisseauAncre.add(vaisseauPivot);
-
-    // Éclairage de proximité sur la caméra pour sculpter le vaisseau sans éclairer les planètes lointaines.
-    const lumiereCoque = new THREE.PointLight(0xe4eeff, 3.6, 22);
-    lumiereCoque.position.set(2.4, 0.6, -8.8);
-    const lumiereReacteurs = new THREE.PointLight(COULEUR_REACTEUR, 2.0, 12);
-    lumiereReacteurs.position.set(0, mobile ? -2.4 : -3.6, -9.2);
-
-    camera.add(vaisseauAncre, lumiereCoque, lumiereReacteurs);
-
-    vaisseauRef.current = {
-      ancre: vaisseauAncre,
-      pivot: vaisseauPivot,
-      actuel: vaisseauActif,
-      lumiereReacteurs,
-    };
-
-    const placerCameraInitiale = () => {
-      if (demonte || cameraInitialiseeRef.current) return;
-      const noeuds = graphe.graphData().nodes;
-      if (!noeuds.length || noeuds[0].x === undefined) return;
-      cameraInitialiseeRef.current = true;
-
-      const courante = planeteCouranteIdRef.current
-        ? noeuds.find((n) => n.id === planeteCouranteIdRef.current)
-        : null;
-
-      if (courante) {
-        const px = courante.x ?? 0;
-        const py = courante.y ?? 0;
-        const pz = courante.z ?? 0;
-        const norm = Math.hypot(px, py, pz);
-        const ux = norm > 1 ? px / norm : 0;
-        const uy = norm > 1 ? py / norm : 0;
-        const uz = norm > 1 ? pz / norm : 1;
-        const dist = rayonPlanete(courante) * 4.5 + 52;
-        graphe.cameraPosition(
-          { x: px + ux * dist, y: py + uy * dist + 18, z: pz + uz * dist },
-          { x: px, y: py, z: pz },
-          0,
-        );
-      } else {
-        // Cadrage direct depuis les positions simulées : onEngineStop s'exécute avant la copie dans obj.position.
-        let cx = 0;
-        let cy = 0;
-        let cz = 0;
-        for (const n of noeuds) {
-          cx += n.x ?? 0;
-          cy += n.y ?? 0;
-          cz += n.z ?? 0;
+    navigator.keyboard?.getLayoutMap?.().then(
+      (carte) => {
+        const lu = {};
+        for (const code of Object.keys(LIBELLES_DEFAUT)) {
+          const touche = carte.get(code);
+          if (touche) lu[code] = touche.toUpperCase();
         }
-        cx /= noeuds.length;
-        cy /= noeuds.length;
-        cz /= noeuds.length;
+        setLibelles((l) => ({ ...l, ...lu }));
+      },
+      () => {},
+    );
+  }, []);
 
-        let rayonGalaxie = 40;
-        for (const n of noeuds) {
-          const d = Math.hypot((n.x ?? 0) - cx, (n.y ?? 0) - cy, (n.z ?? 0) - cz) + rayonPlanete(n) * 2.4;
-          if (d > rayonGalaxie) rayonGalaxie = d;
-        }
-
-        const vFov = (camera.fov * Math.PI) / 180;
-        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (camera.aspect || 1));
-        const dist = (rayonGalaxie / Math.sin(Math.min(vFov, hFov) / 2)) * 1.15;
-        // Léger décalage à droite du point visé sur bureau pour laisser respirer la scène à gauche du menu Destinations.
-        const decalX = mobileRef.current ? 0 : rayonGalaxie * 0.18;
-        graphe.cameraPosition(
-          { x: cx + decalX, y: cy + dist * 0.24, z: cz + dist * 0.97 },
-          { x: cx + decalX, y: cy, z: cz },
-          0,
-        );
-      }
-
-      controls?.update?.();
-      if (cibleIdRef.current) appliquerSautRef.current();
-    };
-
-    graphe.onEngineStop(placerCameraInitiale);
-    grapheRef.current = graphe;
+  // Construction de la scène et boucle de vol (une fois par galaxie).
+  useEffect(() => {
+    const hote = hoteRef.current;
+    if (!hote) return undefined;
+    let annule = false;
+    let nettoyer = () => {};
 
     const loader = new GLTFLoader();
     Promise.all([
       chargerModele(loader, URL_MODELES.planete),
       chargerModele(loader, URL_MODELES.anneau),
       chargerModele(loader, URL_MODELES.vaisseau),
-    ]).then(([mPlanete, mAnneau, mVaisseau]) => {
-      if (demonte) return;
-      if (mPlanete || mAnneau) {
-        modeles.planete = mPlanete;
-        modeles.anneau = mAnneau;
-        objetsPlanetesRef.current.clear();
-        graphe.nodeThreeObject((p) => construireNoeud(p));
-      }
-      if (mVaisseau && vaisseauRef.current) {
-        const ancien = vaisseauRef.current.actuel;
-        vaisseauPivot.remove(ancien.modele);
-        libererObjet(ancien.modele);
-        const nouveau = preparerVaisseau(clonerModele(mVaisseau), texturePlume, false);
-        vaisseauPivot.add(nouveau.modele);
-        vaisseauRef.current.actuel = nouveau;
-        if (cibleIdRef.current) appliquerSautRef.current();
-      }
+    ]).then(([planete, anneau, vaisseau]) => {
+      if (annule) return;
+      nettoyer = monter(hote, { planete, anneau, vaisseau });
+      setPret(true);
     });
 
-    const observateur = new ResizeObserver(() => {
-      const estMobile = window.innerWidth < SEUIL_MOBILE;
-      mobileRef.current = estMobile;
-      graphe.width(el.clientWidth).height(el.clientHeight);
-      graphe.renderer().setPixelRatio(Math.min(window.devicePixelRatio || 1, estMobile ? 1 : 2));
-      vaisseauAncre.position.set(0, estMobile ? -2.4 : -3.6, estMobile ? -12.5 : -11.5);
-      vaisseauAncre.scale.setScalar(estMobile ? 0.58 : 0.72);
-      lumiereReacteurs.position.set(0, estMobile ? -2.4 : -3.6, -9.2);
-    });
-    observateur.observe(el);
+    function monter(hote, modeles) {
+      const mobile = window.innerWidth < SEUIL_MOBILE;
+      const alea = creerAlea(20460406);
 
-    return () => {
-      demonte = true;
-      observateur.disconnect();
-      tweensSautRef.current.forEach((tw) => tw.kill());
-      tweensSautRef.current = [];
-      scene.remove(etoiles.points);
-      etoiles.liberer();
-      camera.remove(vaisseauAncre, lumiereCoque, lumiereReacteurs);
-      libererObjet(vaisseauAncre);
-      scene.remove(camera);
-      scene.environment = null;
-      envRT.dispose();
-      pmrem.dispose();
-      textureAnneau.dispose();
-      texturePlume.dispose();
-      objetsPlanetesRef.current.clear();
-      vaisseauRef.current = null;
-      graphe._destructor();
-      grapheRef.current = null;
-    };
-  }, [galaxie]);
+      const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.domElement.className = styles.toile;
+      hote.appendChild(renderer.domElement);
 
-  // Atténuation hors plage, halo de planète courante et trafic des routes.
-  useEffect(() => {
-    const graphe = grapheRef.current;
-    if (!graphe) return;
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#04050c');
+      const camera = new THREE.PerspectiveCamera(FOV_BASE, 1, 0.1, 14000);
 
-    const actifs = new Map(galaxie.planetes.map((p) => [p.id, estPlaneteActive(p, plage)]));
-    for (const p of galaxie.planetes) {
-      const ctrl = objetsPlanetesRef.current.get(p.id);
-      if (ctrl) appliquerEtatPlanete(ctrl, actifs.get(p.id), p.id === planeteCouranteId);
-    }
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const salleEnv = new RoomEnvironment();
+      const envRT = pmrem.fromScene(salleEnv, 0.04);
+      salleEnv.dispose();
+      scene.environment = envRT.texture;
 
-    const routeActive = (l) => Boolean(actifs.get(idDe(l.source)) && actifs.get(idDe(l.target)));
-    const mobile = mobileRef.current;
+      // Le cœur de la galaxie éclaire tout : chaque planète a un côté jour tourné vers lui.
+      const lumiereCoeur = new THREE.PointLight(0xffe6c4, 2.8, 0, 0);
+      const ambiante = new THREE.HemisphereLight(0x3a4f86, 0x090d1a, 0.55);
+      const lumiereCoque = new THREE.PointLight(0xe4eeff, 6, 40, 2);
+      scene.add(lumiereCoeur, ambiante, lumiereCoque);
 
-    graphe
-      .linkColor((l) => (routeActive(l) ? 'rgba(145, 190, 255, 0.55)' : 'rgba(145, 190, 255, 0.08)'))
-      .linkDirectionalParticles((l) => {
-        if (reduit || !routeActive(l)) return 0;
-        return mobile ? 1 : Math.min(4, Math.max(1, l.liens?.length ?? 1));
+      // Décor.
+      const disque = creerDisqueGalactique(mobile ? 8000 : 18000, alea);
+      const ciel = creerCielLointain(mobile ? 1200 : 3000, alea);
+      const poussiere = creerPoussiere(mobile ? 160 : 380, 70, alea);
+      const nebuleuses = creerNebuleuses(mobile ? 8 : 18, alea);
+      const coeur = creerCoeurGalactique();
+      scene.add(disque, ciel, poussiere, nebuleuses, coeur);
+      const materiauxPoints = [disque.material, ciel.material, poussiere.material];
+
+      // Planètes.
+      const textureAnneau = creerTextureAnneau();
+      const texturePlume = creerTexturePlume();
+      const segments = mobile ? 20 : 40;
+      const planetes = galaxie.planetes.map((p) => {
+        const pos = positions.get(p.id);
+        const position = new THREE.Vector3(pos.x, pos.y, pos.z);
+        const dirSoleil = position.clone().negate().normalize();
+        const { groupe, ctrl } = creerObjetPlanete(p, {
+          modeles,
+          textureAnneau,
+          segments,
+          dirSoleil,
+          active: estPlaneteActive(p, propsRef.current.plage),
+        });
+        groupe.position.copy(position);
+        scene.add(groupe);
+        return { id: p.id, nom: p.nom, donnees: p, position, rayon: rayonPlanete(p), ctrl, marquee: false };
       });
-  }, [galaxie, plage, planeteCouranteId, reduit]);
+      const planeteParId = new Map(planetes.map((p) => [p.id, p]));
 
-  // Oscillation du vaisseau et rotation lente des planètes (désactivées si reduit).
-  useEffect(() => {
-    const vaisseau = vaisseauRef.current;
-    if (!vaisseau) return undefined;
+      // Routes entre disciplines : visibles seulement autour de la planète visée.
+      const routes = galaxie.routes.map((r) => {
+        const a = planeteParId.get(idDe(r.source));
+        const b = planeteParId.get(idDe(r.target));
+        const geometrie = new THREE.BufferGeometry().setFromPoints([a.position, b.position]);
+        const materiau = new THREE.LineBasicMaterial({
+          color: COULEUR_ACCENT,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          toneMapped: false,
+        });
+        const ligne = new THREE.Line(geometrie, materiau);
+        ligne.visible = false;
+        scene.add(ligne);
+        return { a: a.id, b: b.id, ligne };
+      });
 
-    if (reduit) {
-      vaisseau.pivot.position.set(0, 0, 0);
-      vaisseau.pivot.rotation.set(0, 0, 0);
-      return undefined;
-    }
+      // Vaisseau.
+      const vaisseau = preparerVaisseau(
+        modeles.vaisseau ? clonerModele(modeles.vaisseau) : creerVaisseauRepli(),
+        texturePlume,
+        !modeles.vaisseau,
+      );
+      const groupeVaisseau = new THREE.Group();
+      const pivotVaisseau = new THREE.Group();
+      pivotVaisseau.scale.setScalar(ECHELLE_VAISSEAU);
+      pivotVaisseau.add(vaisseau.modele);
+      groupeVaisseau.add(pivotVaisseau);
+      scene.add(groupeVaisseau);
 
-    let rafId = 0;
-    let precedent = performance.now();
-    const animer = (maintenant) => {
-      const dt = Math.min(0.1, (maintenant - precedent) / 1000);
-      precedent = maintenant;
-      const t = maintenant / 1000;
-      const amp = mobileRef.current ? 0.6 : 1;
-
-      vaisseau.pivot.position.y = Math.sin(t * 1.4) * 0.14 * amp;
-      vaisseau.pivot.rotation.z = Math.sin(t * 0.95) * 0.038 * amp;
-      vaisseau.pivot.rotation.x = Math.cos(t * 1.1) * 0.015 * amp;
-
-      for (const ctrl of objetsPlanetesRef.current.values()) {
-        ctrl.corps.rotation.y += dt * 0.08;
+      // Point de départ : en orbite de la planète quittée, sinon à l'entrée de la galaxie.
+      const { cibleId: cibleInitiale } = propsRef.current;
+      const origine = planeteParId.get(planeteCouranteId);
+      const cible = planeteParId.get(cibleInitiale);
+      let depart;
+      let regard;
+      if (origine) {
+        const dehors = new THREE.Vector3(origine.position.x, 0, origine.position.z).normalize();
+        depart = origine.position.clone().addScaledVector(dehors, distancePortee(origine.rayon) + 14);
+        depart.y += 8;
+        // Départ en tangente à l'orbite : la planète quittée reste sur le côté, la galaxie devant.
+        const tangente = new THREE.Vector3(-dehors.z, 0, dehors.x);
+        regard = cible ? cible.position : depart.clone().addScaledVector(tangente, 200).addScaledVector(dehors, -90);
+      } else {
+        depart = new THREE.Vector3(0, 400, 1020);
+        regard = new THREE.Vector3(0, -120, 0);
       }
-      rafId = requestAnimationFrame(animer);
-    };
+      const etat = creerEtatVol(depart, regarder(depart, regard));
+      if (cible) etat.gaz = 1;
 
-    rafId = requestAnimationFrame(animer);
-    return () => cancelAnimationFrame(rafId);
-  }, [galaxie, reduit]);
+      const quatCamera = etat.quaternion.clone();
+      const decalageCamera = new THREE.Vector3();
+      const inclinaison = new THREE.Quaternion();
+      const tmp = new THREE.Vector3();
+      const tmp2 = new THREE.Vector3();
+      const avantCamera = new THREE.Vector3();
+      let roulisVisuel = 0;
+      let fov = FOV_BASE;
+      let largeur = 1;
+      let hauteur = 1;
 
-  // Saut en hyperespace : pivot sur place de la caméra (~0,6 s) et poussée des réacteurs.
-  useEffect(() => {
-    const appliquerSaut = () => {
-      const graphe = grapheRef.current;
-      const vaisseau = vaisseauRef.current;
-      if (!graphe || !vaisseau) return;
+      const redimensionner = () => {
+        largeur = Math.max(1, hote.clientWidth);
+        hauteur = Math.max(1, hote.clientHeight);
+        renderer.setSize(largeur, hauteur);
+        camera.aspect = largeur / hauteur;
+        camera.updateProjectionMatrix();
+        mettreAJourEchellePoints(materiauxPoints, camera, renderer.domElement.height);
+      };
+      // Résolution adaptative : moins de pixels si les images tardent.
+      const regulateur = creerRegulateur(renderer, { max: ratioMaximal(mobile), surChangement: () => redimensionner() });
+      redimensionner();
+      const observateur = new ResizeObserver(redimensionner);
+      observateur.observe(hote);
 
-      tweensSautRef.current.forEach((tw) => tw.kill());
-      tweensSautRef.current = [];
+      const lireCommandesManuelles = () => {
+        const { touches, pointeur, tactile } = entreesRef.current;
+        const t = (...codes) => (codes.some((c) => touches.has(c)) ? 1 : 0);
+        return {
+          ...commandesNeutres(),
+          lacet: clamp(t('KeyD', 'ArrowRight') - t('KeyA', 'ArrowLeft') + (pointeur?.dx ?? 0), -1, 1),
+          tangage: clamp(t('ArrowUp', 'KeyR') - t('ArrowDown', 'KeyF') - (pointeur?.dy ?? 0), -1, 1),
+          roulis: t('KeyE') - t('KeyQ'),
+          gaz: clamp(t('KeyW') - t('KeyS') + (tactile.gazPlus ? 1 : 0) - (tactile.gazMoins ? 1 : 0), -1, 1),
+          boost: Boolean(t('ShiftLeft', 'ShiftRight') || tactile.boost),
+          frein: Boolean(t('Space') || tactile.frein),
+        };
+      };
+      const estActive = (c) => c.lacet || c.tangage || c.roulis || c.gaz || c.frein;
 
-      const { materiauxReacteurs, panaches, materiauxLueur } = vaisseau.actuel;
-      const { lumiereReacteurs } = vaisseau;
+      const demarrerAtterrissage = (id) => {
+        const p = planeteParId.get(id);
+        if (!p) return;
+        controleRef.current.autopilote = null;
+        const dir = tmp.subVectors(etat.position, p.position).normalize();
+        controleRef.current.atterrissage = {
+          id,
+          t: 0,
+          depart: etat.position.clone(),
+          arrivee: p.position.clone().addScaledVector(dir, p.rayon * 1.02),
+          quatDepart: etat.quaternion.clone(),
+          quatArrivee: regarder(etat.position, p.position),
+          fini: false,
+        };
+        setAnnonce(`Atterrissage sur la planète ${p.nom}.`);
+      };
 
-      if (!cibleId) {
-        graphe.enableNavigationControls(true);
-        for (const { mat, intensiteBase } of materiauxReacteurs) {
-          if ('emissiveIntensity' in mat) mat.emissiveIntensity = intensiteBase;
-        }
-        for (const p of panaches) p.scale.set(1, 1, 1);
-        for (const { mat, baseOpacity } of materiauxLueur) {
-          mat.opacity = baseOpacity;
-        }
-        lumiereReacteurs.intensity = 2.0;
-        return;
-      }
-
-      if (!cameraInitialiseeRef.current) return;
-
-      const cible = graphe.graphData().nodes.find((n) => n.id === cibleId);
-      if (!cible) return;
-
-      graphe.enableNavigationControls(false);
-
-      const intensifier = (duree) => {
-        for (const { mat, intensiteBase } of materiauxReacteurs) {
-          if (!('emissiveIntensity' in mat)) continue;
-          const cibleIntensite = Math.max(5.5, intensiteBase * 3.0);
-          if (duree === 0) {
-            mat.emissiveIntensity = cibleIntensite;
-          } else {
-            tweensSautRef.current.push(gsap.to(mat, { emissiveIntensity: cibleIntensite, duration: duree, ease: 'power2.in' }));
+      const marquer = (id) => {
+        for (const p of planetes) {
+          const marquee = p.id === id;
+          if (p.marquee !== marquee) {
+            p.marquee = marquee;
+            appliquerEtatPlanete(p.ctrl, estPlaneteActive(p.donnees, propsRef.current.plage), marquee);
           }
         }
-        if (duree === 0) {
-          for (const p of panaches) p.scale.set(1.35, 1.35, 2.7);
-          for (const { mat } of materiauxLueur) mat.opacity = 1;
-          lumiereReacteurs.intensity = 7.5;
-        } else {
-          tweensSautRef.current.push(
-            ...panaches.map((p) => gsap.to(p.scale, { x: 1.35, y: 1.35, z: 2.7, duration: duree, ease: 'power2.in' })),
-            ...materiauxLueur.map(({ mat }) => gsap.to(mat, { opacity: 1, duration: duree, ease: 'power2.in' })),
-            gsap.to(lumiereReacteurs, { intensity: 7.5, duration: duree, ease: 'power2.in' }),
-          );
+        for (const r of routes) {
+          const visible = Boolean(id) && (r.a === id || r.b === id);
+          r.ligne.visible = visible;
+          r.ligne.material.opacity = visible ? 0.32 : 0;
         }
       };
 
-      const camera = graphe.camera();
-      const controls = graphe.controls();
-      const cibleVec = new THREE.Vector3(cible.x ?? 0, cible.y ?? 0, cible.z ?? 0);
+      let dernierHud = { portee: null, autopilote: null, atterrissage: null, horsLimite: false };
+      let horloge = 0;
+      let precedent = performance.now();
+      let raf = 0;
 
-      intensifier(reduit ? 0 : 0.45);
+      const boucle = (maintenant) => {
+        raf = requestAnimationFrame(boucle);
+        regulateur.mesurer(maintenant - precedent);
+        const dt = Math.min(0.05, (maintenant - precedent) / 1000);
+        precedent = maintenant;
+        horloge += dt;
+        const controle = controleRef.current;
+        const { reduit: animReduites, cibleId: sautEnCours } = propsRef.current;
 
-      if (camera.position.distanceToSquared(cibleVec) < 1e-4) return;
+        // --- Pilotage ---
+        let horsLimite = false;
+        let cmd = commandesNeutres();
+        if (controle.atterrissage) {
+          const a = controle.atterrissage;
+          a.t = animReduites ? 1 : Math.min(1, a.t + dt / DUREE_ATTERRISSAGE_S);
+          const e = a.t * a.t; // piqué qui accélère vers la surface
+          etat.position.lerpVectors(a.depart, a.arrivee, e);
+          etat.quaternion.slerpQuaternions(a.quatDepart, a.quatArrivee, Math.min(1, a.t * 2.2));
+          etat.gaz = 1;
+          etat.boost = true;
+          if (a.t >= 1 && !a.fini) {
+            a.fini = true;
+            propsRef.current.onAtterrir?.(a.id);
+          }
+        } else {
+          if (!sautEnCours) {
+            const manuel = lireCommandesManuelles();
+            if (controle.autopilote && estActive(manuel)) {
+              controle.autopilote = null;
+              setAnnonce('Pilote automatique désengagé. Vous avez les commandes.');
+            }
+            cmd = manuel;
+            if (controle.autopilote) {
+              const p = planeteParId.get(controle.autopilote);
+              const arret = distanceArretAuto(p.rayon);
+              if (animReduites) {
+                // Animations réduites : pas de trajet, le vaisseau se place directement devant la planète.
+                const dir = tmp.subVectors(etat.position, p.position).normalize();
+                etat.position.copy(p.position).addScaledVector(dir, arret);
+                etat.quaternion.copy(regarder(etat.position, p.position));
+                etat.vitesse.set(0, 0, 0);
+                demarrerAtterrissage(p.id);
+              } else {
+                cmd = commandesAutopilote(etat, p.position, arret);
+                if (cmd.arrive) demarrerAtterrissage(p.id);
+              }
+            }
+          } else {
+            cmd.gazCible = 1;
+            cmd.boost = true;
+          }
+          if (!controle.atterrissage) {
+            avancerVol(etat, cmd, dt);
+            for (const p of planetes) repousser(etat, p.position, rayonSecurite(p.rayon));
+            horsLimite = ramenerDansLimite(etat, LIMITE_VOL, dt);
+          }
+        }
 
-      const direction = cibleVec.clone().sub(camera.position).normalize();
-      const haut = Math.abs(direction.dot(camera.up)) > 0.99 ? new THREE.Vector3(0, 0, 1) : camera.up;
-      const matrice = new THREE.Matrix4().lookAt(camera.position, cibleVec, haut);
-      const qDebut = camera.quaternion.clone();
-      const qFin = new THREE.Quaternion().setFromRotationMatrix(matrice);
+        // Planète à portée : la plus proche dans son rayon d'atterrissage.
+        let portee = null;
+        let meilleure = Infinity;
+        for (const p of planetes) {
+          const d = etat.position.distanceTo(p.position);
+          p.distance = d;
+          if (d < distancePortee(p.rayon) && d < meilleure) {
+            meilleure = d;
+            portee = p.id;
+          }
+        }
+        if (controle.demandeAtterrissage) {
+          controle.demandeAtterrissage = false;
+          if (portee && !controle.atterrissage) demarrerAtterrissage(portee);
+        }
+        marquer(controle.atterrissage?.id ?? controle.autopilote ?? portee);
 
-      if (reduit) {
-        camera.quaternion.copy(qFin);
-        controls?.target?.copy(cibleVec);
-        return;
-      }
+        // --- Vaisseau : pose, inclinaison en virage, réacteurs ---
+        groupeVaisseau.position.copy(etat.position);
+        roulisVisuel += (clamp(etat.rotation.y * 0.45, -0.55, 0.55) - roulisVisuel) * (1 - Math.exp(-6 * dt));
+        inclinaison.setFromAxisAngle(tmp.set(0, 0, 1), roulisVisuel);
+        groupeVaisseau.quaternion.copy(etat.quaternion).multiply(inclinaison);
+        if (!animReduites) {
+          pivotVaisseau.position.y = Math.sin(horloge * 1.4) * 0.08;
+        }
+        const poussee = Math.max(0, etat.gaz) + (etat.boost ? 1 : 0);
+        for (const panache of vaisseau.panaches) panache.scale.set(1 + poussee * 0.15, 1 + poussee * 0.15, 0.5 + poussee * 1.2);
+        for (const { mat, baseOpacity } of vaisseau.materiauxLueur) mat.opacity = Math.min(1, baseOpacity * (0.6 + poussee * 0.5));
+        for (const { mat, intensiteBase } of vaisseau.materiauxReacteurs) {
+          if ('emissiveIntensity' in mat) mat.emissiveIntensity = intensiteBase * (0.7 + poussee * 0.9);
+        }
 
-      const etatPivot = { t: 0 };
-      tweensSautRef.current.push(
-        gsap.to(etatPivot, {
-          t: 1,
-          duration: DUREE_PIVOT_S,
-          ease: 'power2.inOut',
-          onUpdate: () => {
-            camera.quaternion.slerpQuaternions(qDebut, qFin, etatPivot.t);
-          },
-          onComplete: () => {
-            controls?.target?.copy(cibleVec);
-          },
-        }),
-      );
-    };
+        // --- Caméra de poursuite : rotation amortie, position rigide (pas de traîne à grande vitesse) ---
+        quatCamera.slerp(etat.quaternion, 1 - Math.exp(-(animReduites ? 14 : 6) * dt));
+        const vitesse = etat.vitesse.length();
+        decalageCamera.set(0, CAMERA_HAUT, CAMERA_ARRIERE + Math.min(vitesse, 260) * 0.008).applyQuaternion(quatCamera);
+        camera.position.copy(etat.position).add(decalageCamera);
+        camera.quaternion.copy(quatCamera);
+        const fovCible = animReduites ? FOV_BASE : FOV_BASE + (etat.boost ? 12 : 0) + (vitesse / REGLAGES.vitesseMaxBoost) * 6;
+        fov += (fovCible - fov) * (1 - Math.exp(-3 * dt));
+        if (Math.abs(camera.fov - fov) > 0.01) {
+          camera.fov = fov;
+          camera.updateProjectionMatrix();
+          mettreAJourEchellePoints(materiauxPoints, camera, renderer.domElement.height);
+        }
+        lumiereCoque.position.copy(camera.position).add(tmp.set(3, 2, 0).applyQuaternion(quatCamera));
+        poussiere.material.uniforms.uCentre.value.copy(camera.position);
 
-    appliquerSautRef.current = appliquerSaut;
-    appliquerSaut();
+        if (!animReduites) {
+          for (const p of planetes) p.ctrl.corps.rotation.y += dt * 0.05;
+        }
+
+        // --- HUD : étiquettes projetées à l'écran, rabattues sur les bords hors champ ---
+        const majTexte = horloge % 0.25 < dt;
+        avantCamera.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        for (const p of planetes) {
+          const el = etiquettesRef.current.get(p.id);
+          if (!el) continue;
+          const derriere = tmp.copy(p.position).sub(camera.position).dot(avantCamera) < 0;
+          tmp2.copy(p.position);
+          tmp2.y += p.rayon * 1.35;
+          tmp2.project(camera);
+          let x = tmp2.x;
+          let y = tmp2.y;
+          if (derriere) {
+            x = -x;
+            y = -y;
+          }
+          const dansChamp = !derriere && Math.abs(x) <= 1 && Math.abs(y) <= 1;
+          if (!dansChamp) {
+            if (derriere && Math.abs(x) < 1e-3 && Math.abs(y) < 1e-3) y = -1;
+            const facteur = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.82, 1e-6);
+            x /= facteur;
+            y /= facteur;
+            el.style.setProperty('--angle', `${Math.atan2(-y, x)}rad`);
+          }
+          el.dataset.hors = dansChamp ? 'non' : 'oui';
+          el.dataset.loin = p.distance > 420 ? 'oui' : 'non';
+          el.style.transform = `translate(${((x + 1) / 2) * largeur}px, ${((1 - y) / 2) * hauteur}px)`;
+          if (majTexte) {
+            const champ = el.querySelector('[data-distance]');
+            if (champ) champ.textContent = formaterDistance(p.distance);
+          }
+        }
+
+        if (majTexte) {
+          if (vitesseRef.current) vitesseRef.current.textContent = `${Math.round(vitesse)}`;
+          if (gazTexteRef.current) gazTexteRef.current.textContent = `${Math.round(etat.gaz * 100)} %`;
+        }
+        if (gazRef.current) gazRef.current.style.setProperty('--gaz', etat.gaz.toFixed(3));
+        if (boostRef.current) boostRef.current.dataset.actif = etat.boost ? 'oui' : 'non';
+
+        const etatHud = {
+          portee,
+          autopilote: controle.autopilote,
+          atterrissage: controle.atterrissage?.id ?? null,
+          horsLimite,
+        };
+        if (
+          etatHud.portee !== dernierHud.portee ||
+          etatHud.autopilote !== dernierHud.autopilote ||
+          etatHud.atterrissage !== dernierHud.atterrissage ||
+          etatHud.horsLimite !== dernierHud.horsLimite
+        ) {
+          if (etatHud.portee && etatHud.portee !== dernierHud.portee && !etatHud.autopilote && !etatHud.atterrissage) {
+            setAnnonce(`Planète ${planeteParId.get(portee).nom} à portée. Appuyez sur Entrée pour atterrir.`);
+          }
+          dernierHud = etatHud;
+          setHud(etatHud);
+        }
+
+        renderer.render(scene, camera);
+      };
+      raf = requestAnimationFrame(boucle);
+
+      sceneRef.current = {
+        appliquerPlage(plage) {
+          for (const p of planetes) appliquerEtatPlanete(p.ctrl, estPlaneteActive(p.donnees, plage), p.marquee);
+        },
+      };
+
+      return () => {
+        cancelAnimationFrame(raf);
+        observateur.disconnect();
+        sceneRef.current = null;
+        libererScene(scene);
+        textureAnneau.dispose();
+        texturePlume.dispose();
+        scene.environment = null;
+        envRT.dispose();
+        pmrem.dispose();
+        renderer.dispose();
+        renderer.domElement.remove();
+      };
+    }
 
     return () => {
-      tweensSautRef.current.forEach((tw) => tw.kill());
-      tweensSautRef.current = [];
+      annule = true;
+      nettoyer();
+      controleRef.current = { autopilote: null, atterrissage: null, demandeAtterrissage: false };
     };
-  }, [galaxie, cibleId, reduit]);
+    // La scène ne se reconstruit que si la galaxie change ; le reste passe par des refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [galaxie, positions]);
+
+  useEffect(() => {
+    sceneRef.current?.appliquerPlage(plage);
+  }, [plage, pret]);
+
+  // Clavier : actif tant que le focus n'est pas dans un contrôle (slider, bouton, champ).
+  useEffect(() => {
+    const { touches } = entreesRef.current;
+    const appui = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || estInteractif(e.target)) return;
+      const controle = controleRef.current;
+      if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'KeyL') {
+        controle.demandeAtterrissage = true;
+        e.preventDefault();
+      } else if (e.code === 'Escape') {
+        if (controle.autopilote) {
+          controle.autopilote = null;
+          setAnnonce('Pilote automatique désengagé. Vous avez les commandes.');
+        }
+      } else if (e.code === 'KeyH') {
+        setAideOuverte((v) => !v);
+      } else if (CODES_VOL.has(e.code)) {
+        touches.add(e.code);
+        e.preventDefault();
+      }
+    };
+    const relache = (e) => touches.delete(e.code);
+    const toutRelacher = () => touches.clear();
+    window.addEventListener('keydown', appui);
+    window.addEventListener('keyup', relache);
+    window.addEventListener('blur', toutRelacher);
+    return () => {
+      window.removeEventListener('keydown', appui);
+      window.removeEventListener('keyup', relache);
+      window.removeEventListener('blur', toutRelacher);
+      touches.clear();
+    };
+  }, []);
+
+  // Souris / tactile : maintenir et glisser pour orienter le vaisseau, comme un manche.
+  const surPointeurBas = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    entreesRef.current.pointeur = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
+    const rect = e.currentTarget.getBoundingClientRect();
+    const joy = joystickRef.current;
+    if (joy) {
+      joy.style.transform = `translate(${e.clientX - rect.left}px, ${e.clientY - rect.top}px)`;
+      joy.dataset.actif = 'oui';
+    }
+  };
+  const surPointeurDeplace = (e) => {
+    const p = entreesRef.current.pointeur;
+    if (!p || p.id !== e.pointerId) return;
+    const rayon = Math.max(50, Math.min(window.innerWidth, window.innerHeight) * 0.14);
+    let dx = (e.clientX - p.x0) / rayon;
+    let dy = (e.clientY - p.y0) / rayon;
+    const n = Math.hypot(dx, dy);
+    if (n > 1) {
+      dx /= n;
+      dy /= n;
+    }
+    // Petite zone morte au centre pour pouvoir lâcher le manche sans dériver.
+    p.dx = Math.abs(dx) < 0.08 ? 0 : dx;
+    p.dy = Math.abs(dy) < 0.08 ? 0 : dy;
+    if (manetteRef.current) manetteRef.current.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`;
+  };
+  const surPointeurHaut = (e) => {
+    const p = entreesRef.current.pointeur;
+    if (!p || p.id !== e.pointerId) return;
+    entreesRef.current.pointeur = null;
+    if (joystickRef.current) joystickRef.current.dataset.actif = 'non';
+    if (manetteRef.current) manetteRef.current.style.transform = '';
+  };
+
+  const tactile = (cle) => ({
+    onPointerDown: (e) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      entreesRef.current.tactile[cle] = true;
+    },
+    onPointerUp: () => {
+      entreesRef.current.tactile[cle] = false;
+    },
+    onPointerCancel: () => {
+      entreesRef.current.tactile[cle] = false;
+    },
+    onContextMenu: (e) => e.preventDefault(),
+  });
+
+  const allerVers = useCallback(
+    (id) => {
+      const controle = controleRef.current;
+      if (controle.atterrissage) return;
+      if (hud.portee === id) {
+        controle.demandeAtterrissage = true;
+        return;
+      }
+      controle.autopilote = id;
+      setAnnonce(`Pilote automatique engagé vers la planète ${nomDe(id)}.`);
+    },
+    [hud.portee, nomDe],
+  );
+  const atterrir = () => {
+    controleRef.current.demandeAtterrissage = true;
+  };
+  const reprendreCommandes = () => {
+    controleRef.current.autopilote = null;
+    setAnnonce('Pilote automatique désengagé. Vous avez les commandes.');
+    hoteRef.current?.focus();
+  };
 
   const planetesMenu = useMemo(
     () =>
@@ -1122,59 +650,171 @@ export default function Espace3D({ galaxie, plage, planeteCouranteId, cibleId, r
         ...p,
         active: estPlaneteActive(p, plage),
         periode: formaterPeriode(p),
-        nbTexte: formaterNbOeuvres(p.oeuvres.length),
+        couleur: couleurAnnee(p.anneeMoyenne),
       })),
     [galaxie.planetes, plage],
   );
 
+  const k = (code) => <kbd>{libelles[code] ?? code}</kbd>;
+
   return (
-    <div className={styles.espace}>
+    <div className={styles.espace} data-reduit={reduit ? 'oui' : 'non'}>
       <div
-        ref={conteneurRef}
+        ref={hoteRef}
         className={styles.canvas}
-        role="img"
-        aria-label="Carte spatiale 3D des planètes thématiques du musée. Cliquez sur une planète pour lancer un saut, ou utilisez le menu Destinations au clavier."
+        tabIndex={0}
+        role="application"
+        aria-roledescription="poste de pilotage"
+        aria-label="Galaxie du musée : chaque planète est une discipline artistique."
+        aria-describedby="aide-pilotage-resume"
+        onPointerDown={surPointeurBas}
+        onPointerMove={surPointeurDeplace}
+        onPointerUp={surPointeurHaut}
+        onPointerCancel={surPointeurHaut}
       />
+      <p id="aide-pilotage-resume" className={styles.masque}>
+        Pilotez avec {libelles.KeyW} et S pour les gaz, {libelles.KeyA} et D ou les flèches pour tourner, Maj pour
+        accélérer, Espace pour freiner, Entrée pour atterrir sur une planète à portée. Cliquer le nom d'une planète engage le
+        pilote automatique. La vue liste présente toutes les œuvres sans la 3D.
+      </p>
 
-      <nav className={styles.destinations} aria-label="Destinations">
-        <h2 className={styles.titre}>Destinations</h2>
-        <ul className={styles.liste}>
-          {planetesMenu.map((p) => {
-            const estCourante = p.id === planeteCouranteId;
-            const classes = [
-              styles.bouton,
-              estCourante ? styles.courante : '',
+      {!pret && <p className="message">Allumage des moteurs…</p>}
+
+      <div className={styles.etiquettes} aria-hidden="true">
+        {planetesMenu.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            tabIndex={-1}
+            ref={(el) => {
+              if (el) etiquettesRef.current.set(p.id, el);
+              else etiquettesRef.current.delete(p.id);
+            }}
+            className={[
+              styles.etiquette,
               !p.active ? styles.attenuee : '',
-            ]
-              .filter(Boolean)
-              .join(' ');
-            const couleur = couleurAnnee(p.anneeMoyenne);
+              hud.portee === p.id || hud.autopilote === p.id ? styles.visee : '',
+            ].join(' ')}
+            style={{ '--couleur': p.couleur }}
+            onClick={() => allerVers(p.id)}
+          >
+            <span className={styles.fleche} />
+            <span className={styles.etiquetteNom}>{p.nom}</span>
+            <span className={styles.etiquetteMeta}>
+              {p.periode} · <span data-distance />
+            </span>
+          </button>
+        ))}
+      </div>
 
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className={classes}
-                  aria-current={estCourante ? 'location' : undefined}
-                  onClick={() => onSauter(p.id)}
-                >
-                  <span className={styles.entetePlanete}>
-                    <span className={styles.pastille} style={{ background: couleur, color: couleur }} aria-hidden="true" />
-                    <span className={styles.nom}>{p.nom}</span>
-                    {estCourante && <span className={styles.badgeCourante}>Ici</span>}
-                  </span>
-                  <span className={styles.details}>
-                    <span>{p.periode}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{p.nbTexte}</span>
-                    {!p.active && <span className={styles.badgeAttenuee}>atténuée</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <div className={styles.reticule} aria-hidden="true" />
+      <div ref={joystickRef} className={styles.joystick} data-actif="non" aria-hidden="true">
+        <span ref={manetteRef} />
+      </div>
+
+      <div className={styles.bandeauHaut}>
+        {hud.atterrissage ? null : hud.autopilote ? (
+          <div className={styles.carte}>
+            <p>
+              Pilote automatique vers <strong>{nomDe(hud.autopilote)}</strong>
+            </p>
+            <button type="button" onClick={reprendreCommandes}>
+              Reprendre les commandes <kbd>Échap</kbd>
+            </button>
+          </div>
+        ) : hud.portee ? (
+          <div className={`${styles.carte} ${styles.carteAtterrir}`}>
+            <p>
+              <strong>{nomDe(hud.portee)}</strong> à portée
+            </p>
+            <button type="button" className={styles.boutonPrincipal} onClick={atterrir}>
+              Atterrir <kbd>Entrée</kbd>
+            </button>
+          </div>
+        ) : null}
+        {hud.horsLimite && <p className={styles.alerte}>Limite de la galaxie : retour automatique</p>}
+      </div>
+
+      <div className={styles.instruments} aria-hidden="true">
+        <div className={styles.instrument}>
+          <span className={styles.instrumentLibelle}>Vitesse</span>
+          <span className={styles.instrumentValeur}>
+            <span ref={vitesseRef}>0</span> <small>al/s</small>
+          </span>
+        </div>
+        <div className={styles.instrument}>
+          <span className={styles.instrumentLibelle}>Gaz</span>
+          <span ref={gazRef} className={styles.jauge}>
+            <span />
+          </span>
+          <span ref={gazTexteRef} className={styles.instrumentPetit}>
+            0 %
+          </span>
+        </div>
+        <span ref={boostRef} className={styles.boost} data-actif="non">
+          Postcombustion
+        </span>
+      </div>
+
+      <section className={styles.aide} aria-labelledby="titre-aide-pilotage">
+        <button
+          type="button"
+          id="titre-aide-pilotage"
+          className={styles.aideBouton}
+          aria-expanded={aideOuverte}
+          aria-controls="aide-pilotage"
+          onClick={() => setAideOuverte((v) => !v)}
+        >
+          Commandes <kbd>{libelles.KeyH}</kbd>
+        </button>
+        {aideOuverte && (
+          <dl id="aide-pilotage" className={styles.aideListe}>
+            <dt>{k('KeyW')} / {k('KeyS')}</dt>
+            <dd>Gaz + / − (maintenir)</dd>
+            <dt>{k('KeyA')} / {k('KeyD')} ou <kbd>←</kbd> <kbd>→</kbd></dt>
+            <dd>Tourner (lacet)</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd> ou {k('KeyR')} / {k('KeyF')}</dt>
+            <dd>Monter / descendre (tangage)</dd>
+            <dt>{k('KeyQ')} / {k('KeyE')}</dt>
+            <dd>Pivoter (roulis)</dd>
+            <dt><kbd>Maj</kbd></dt>
+            <dd>Postcombustion</dd>
+            <dt><kbd>Espace</kbd></dt>
+            <dd>Freiner</dd>
+            <dt><kbd>Entrée</kbd> ou {k('KeyL')}</dt>
+            <dd>Atterrir sur la planète à portée</dd>
+            <dt>Souris / doigt</dt>
+            <dd>Maintenir et glisser pour orienter</dd>
+            <dt><kbd>Échap</kbd></dt>
+            <dd>Couper le pilote automatique</dd>
+          </dl>
+        )}
+      </section>
+
+      <div className={styles.tactile} role="group" aria-label="Commandes tactiles">
+        <button type="button" aria-label="Augmenter les gaz" {...tactile('gazPlus')}>
+          Gaz +
+        </button>
+        <button type="button" aria-label="Réduire les gaz" {...tactile('gazMoins')}>
+          Gaz −
+        </button>
+        <button type="button" aria-label="Postcombustion" {...tactile('boost')}>
+          Boost
+        </button>
+        <button type="button" aria-label="Freiner" {...tactile('frein')}>
+          Frein
+        </button>
+      </div>
+
+      <p className={styles.masque} aria-live="polite">
+        {annonce}
+      </p>
+
+      {hud.atterrissage && (
+        <div className={styles.voile} aria-hidden="true">
+          <p>Atterrissage · {nomDe(hud.atterrissage)}</p>
+        </div>
+      )}
     </div>
   );
 }

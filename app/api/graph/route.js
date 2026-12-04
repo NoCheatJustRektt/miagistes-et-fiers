@@ -1,4 +1,4 @@
-// GET /api/graph?from=2006&to=2046 -> { nodes, links } (format natif de 3d-force-graph)
+// GET /api/graph?from=2006&to=2046 -> { nodes, links }
 import { lire, erreurBase, PROJECTION_OEUVRE } from '@/lib/neo4j';
 import { ANNEE_MIN, ANNEE_MAX } from '@/lib/annees';
 
