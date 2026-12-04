@@ -7,7 +7,7 @@ import { biomeDe } from '@/lib/biomes';
 import { dansPlage } from '@/lib/graphe';
 import { contourner, courber, courberTout, creerCiel, creerMateriauSol, creerParticules, fabriqueMateriaux } from './materiaux';
 import { creerAstre, creerDecors } from './decors';
-import { appliquerPlagePresentoir, creerPresentoir } from './presentoirs';
+import { appliquerPlagePresentoir, creerPresentoir, emprisePresentoir } from './presentoirs';
 import { creerExplorateur } from './explorateur';
 
 const TAILLE_VOXEL = 2;
@@ -107,6 +107,8 @@ export function creerMonde({ planete, plage, modeleVaisseau, preparerVaisseau, m
   const graine = graineDe(planete.id);
   const alea = aleatoire(graine);
   const carte = disposerSurface(planete.oeuvres.length, graine % 1000);
+  // Les grandes œuvres (platines, sculptures) demandent un terrain plat et dégagé plus large.
+  for (const e of carte.expositions) e.emprise = emprisePresentoir(biome);
   const relief = creerRelief(carte, biome.sol.relief, { paliers: biome.sol.style === 8 ? 1 : 0 });
   const voxel = biome.sol.style === 8;
   const hauteur = voxel
@@ -135,7 +137,7 @@ export function creerMonde({ planete, plage, modeleVaisseau, preparerVaisseau, m
   const matAnneau = courber(new THREE.MeshBasicMaterial({ color: biome.accent, transparent: true, opacity: 0.75, depthWrite: false }));
   const presentoirs = planete.oeuvres.map((oeuvre, i) => {
     const e = carte.expositions[i];
-    const p = creerPresentoir(oeuvre, biome, mat);
+    const p = creerPresentoir(oeuvre, biome, mat, { mobile });
     // Contours encrés (la toile de l'œuvre en est exclue).
     if (biome.toon) contourner(p.groupe, 0.05);
     courberTout(p.groupe);
@@ -146,7 +148,10 @@ export function creerMonde({ planete, plage, modeleVaisseau, preparerVaisseau, m
     anneau.position.set(0, 0.04, 2.6);
     p.groupe.add(anneau);
     racine.add(p.groupe);
-    collisions.push({ x: e.x, z: e.z, r: 1.8 });
+    // Collisions déclarées en coordonnées locales du présentoir.
+    const cos = Math.cos(e.rotY);
+    const sin = Math.sin(e.rotY);
+    for (const c of p.collisions) collisions.push({ x: e.x + c.x * cos + c.z * sin, z: e.z - c.x * sin + c.z * cos, r: c.r });
     appliquerPlagePresentoir(p, dansPlage(oeuvre, plage));
     const devant = { x: e.x + Math.sin(e.rotY) * 4, z: e.z + Math.cos(e.rotY) * 4 };
     return { ...p, oeuvre, x: e.x, z: e.z, rotY: e.rotY, devant };

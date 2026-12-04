@@ -16,6 +16,9 @@ import { creerMonde } from './surface/monde';
 import { appliquerPlagePresentoir } from './surface/presentoirs';
 import { chargerModele, clonerModele, creerTexturePlume, creerVaisseauRepli, preparerVaisseau } from './espace/objets';
 import { creerRegulateur, ratioMaximal } from './espace/qualite';
+import { lecteur } from '@/lib/musique';
+import { arreterLecture } from '@/lib/voix';
+import LecteurMusique from './LecteurMusique';
 import styles from './Surface3D.module.css';
 
 const SEUIL_MOBILE = 700;
@@ -226,6 +229,15 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
         if (c.type === 'oeuvre') {
           const pr = presentoirs[c.index];
           cap = pr.rotY + Math.PI;
+          // Œuvre « vivante » : la première interaction la fait vivre (écoute, projection, lecture…),
+          // la suivante ouvre la fiche.
+          if (pr.activer && !pr.estActif()) {
+            lecteur().deverrouiller();
+            pr.activer();
+            const annonce = pr.annonceActivation ?? `Écoute de l'évocation musicale de « ${pr.oeuvre.titre} ».`;
+            setAnnonce(`${annonce} Entrée à nouveau pour lire la fiche.`);
+            return;
+          }
           propsRef.current.onOuvrirOeuvre(pr.oeuvre.id);
         } else if (c.type === 'vaisseau') {
           decoller();
@@ -237,6 +249,8 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
         const maintenant = performance.now();
         if (type === 'oeuvre') {
           const pr = presentoirs[index];
+          // Le clic est un geste de l'utilisateur : c'est le moment d'autoriser le son.
+          if (pr.activer) lecteur().deverrouiller();
           if (propsRef.current.reduit) {
             // Animations réduites : pas de trajet, l'explorateur se place devant l'œuvre.
             pos.set(pr.devant.x, hauteur(pr.devant.x, pr.devant.z), pr.devant.z);
@@ -475,18 +489,23 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
       };
       const majCible = () => {
         const c = phase === 'libre' ? chercherCible() : null;
-        const cle = c ? `${c.type}:${c.index}` : '';
+        const pr = c?.type === 'oeuvre' ? presentoirs[c.index] : null;
+        const actif = Boolean(pr?.estActif?.());
+        const cle = c ? `${c.type}:${c.index}:${actif}` : '';
         if (cle === cleCible) return;
+        const memeRepere = c && cleCible.startsWith(`${c.type}:${c.index}:`);
         cleCible = cle;
         cibleCourante = c;
         if (!c) {
           setCible(null);
           return;
         }
-        if (c.type === 'oeuvre') {
-          const o = presentoirs[c.index].oeuvre;
-          setCible({ type: 'oeuvre', titre: o.titre, annee: o.annee });
-          setAnnonce(`« ${o.titre} », ${o.annee}. Entrée pour voir l'œuvre.`);
+        if (pr) {
+          const o = pr.oeuvre;
+          const action = pr.activer ? (actif ? 'Fiche de' : pr.libelleAction) : 'Voir';
+          setCible({ type: 'oeuvre', titre: o.titre, annee: o.annee, action });
+          const consigne = action === 'Voir' || action === 'Fiche de' ? "voir la fiche de l'œuvre" : action === 'Écouter' ? "écouter l'évocation musicale" : action.toLowerCase();
+          if (!memeRepere) setAnnonce(`« ${o.titre} », ${o.annee}. Entrée pour ${consigne}.`);
         } else {
           setCible({ type: 'vaisseau' });
           setAnnonce('Votre vaisseau. Entrée pour décoller.');
@@ -590,6 +609,9 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
       redimensionner();
 
       // --- Boucle ---
+      const spectre = new Float32Array(16);
+      const contexteAnim = { dt: 0, reduit: false, niveau: 0, spectre, camera, renderer, scene, echelle: 600, distance: 0 };
+      let prepare = false;
       let precedent = performance.now();
       let tDeco = 0;
       let derniereCarte = 0;
@@ -670,7 +692,21 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
         monde.sol.uniforms.uTemps.value = tDeco;
         monde.astre.animer(tDeco);
         monde.decors.animer(tDeco, camera);
-        for (const p of presentoirs) p.animer?.(tDeco);
+        // Musique : le volume suit la distance à la platine qui joue ; le niveau anime les enceintes.
+        const musique = lecteur();
+        let niveau = 0;
+        if (musique.courant && !musique.enPause) {
+          niveau = musique.niveau();
+          musique.spectre(spectre.length, spectre);
+          const source = presentoirs.find((p) => p.oeuvre.id === musique.courant.id);
+          const d = source ? Math.hypot(source.x - pos.x, source.z - pos.z) : 0;
+          musique.regler(THREE.MathUtils.clamp(1 - (d - 8) / 30, 0, 1));
+        }
+        Object.assign(contexteAnim, { dt, reduit: animReduites, niveau, echelle: echellePoints });
+        for (const p of presentoirs) {
+          contexteAnim.distance = Math.hypot(p.x - pos.x, p.z - pos.z);
+          p.animer?.(tDeco, contexteAnim);
+        }
         const u = monde.particules.uniforms;
         u.uTemps.value = tDeco;
         u.uCentre.value.copy(pos);
@@ -680,6 +716,11 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
 
         majCible();
         renderer.render(scene, camera);
+        if (!prepare) {
+          // Après la première image : captures qui ont besoin du monde complet (reflets du miroir).
+          prepare = true;
+          for (const p of presentoirs) p.preparer?.(renderer, scene);
+        }
         placerEtiquettes();
         if (maintenant - derniereCarte > 120) {
           derniereCarte = maintenant;
@@ -700,6 +741,10 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
         canvas.removeEventListener('wheel', surMolette);
         commandes.current = null;
         appliquerPlageRef.current = null;
+        // On quitte la planète : la musique s'arrête avec elle.
+        lecteur().arreter();
+        arreterLecture();
+        for (const p of presentoirs) p.liberer?.();
         liberer(scene);
         envRT.dispose();
         renderer.dispose();
@@ -773,7 +818,7 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
             <kbd>Entrée</kbd>
             {cible.type === 'oeuvre' ? (
               <span>
-                Voir « {cible.titre} » <span className={styles.inviteAnnee}>{cible.annee}</span>
+                {cible.action} « {cible.titre} » <span className={styles.inviteAnnee}>{cible.annee}</span>
               </span>
             ) : (
               <span>Décoller</span>
@@ -781,6 +826,8 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
           </button>
         </div>
       )}
+
+      <LecteurMusique className={styles.lecteur} />
 
       <canvas ref={miniCarteRef} className={styles.miniCarte} width={150} height={150} aria-hidden="true" />
 
@@ -810,6 +857,9 @@ export default function Surface3D({ planete, plage, reduit, pause, onOuvrirOeuvr
             </li>
             <li>
               <kbd>Entrée</kbd> : voir l&apos;œuvre, décoller depuis le vaisseau
+            </li>
+            <li>
+              Devant une œuvre, <kbd>Entrée</kbd> la fait vivre (écouter, projeter, lire, construire…), puis ouvre sa fiche
             </li>
             <li>Glisser : tourner la caméra · Molette : zoom</li>
             <li>Cliquer ou toucher le sol, une œuvre ou une étiquette : y marcher</li>

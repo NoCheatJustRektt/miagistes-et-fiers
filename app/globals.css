@@ -231,6 +231,59 @@ button[aria-pressed='true'] {
   border-radius: 6px;
 }
 
+.fiche-evocation figure {
+  margin: 0.75rem 0 0.5rem;
+}
+
+.fiche-pochette,
+.fiche-scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.fiche-texte {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid var(--accent, #ffd36a);
+  font-family: Georgia, serif;
+  font-style: italic;
+  line-height: 1.55;
+}
+
+.fiche-evocation figcaption,
+.fiche-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+}
+
+.fiche-ecouter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 1rem;
+  border: 2px solid #45f0ff;
+  border-radius: 999px;
+  background: rgba(5, 6, 13, 0.6);
+  color: var(--texte);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fiche-ecouter:hover {
+  background: rgba(30, 34, 70, 0.95);
+}
+
+.fiche-ecouter:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .fiche-themes {
   display: flex;
   flex-wrap: wrap;

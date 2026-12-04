@@ -3,6 +3,11 @@
 import * as THREE from 'three';
 import { couleurAnnee } from '@/lib/couleurs';
 import { courber } from './materiaux';
+import { creerPlatine } from './platine';
+import { creerSculpture } from './sculptures';
+import { MEDIAS } from './medias';
+import { creerMaquette } from './architecture';
+import { creerSpectacle } from './spectacle';
 
 const L_TOILE = 640;
 const H_TOILE = 400;
@@ -411,11 +416,59 @@ const CONSTRUCTEURS = {
   },
 };
 
-export function creerPresentoir(oeuvre, biome, mat) {
-  const construire = CONSTRUCTEURS[biome.presentoir] ?? CONSTRUCTEURS.socle;
-  const resultat = construire(oeuvre, mat, biome);
+// Cartel de musée : petit pupitre incliné portant l'année (en texte), le titre et l'auteur.
+function creerCartel(oeuvre, mat, { x, z, rotY }) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  const metal = mat('#2b2b33', { rugosite: 0.4, metal: 0.5 });
+  g.add(boite(metal, 0.1, 0.95, 0.1, 0, 0.47, -0.08));
+  g.add(boite(metal, 0.5, 0.04, 0.4, 0, 0.02, -0.08));
+  const inclinaison = 0.55;
+  const plateau = boite(mat('#1d1d24', { rugosite: 0.5 }), 1.45, 0.05, 0.95, 0, 0.98, 0);
+  plateau.rotation.x = inclinaison;
+  g.add(plateau);
+  const toile = creerToile(oeuvre, 1.35);
+  toile.position.set(0, 0.98 + Math.cos(inclinaison) * 0.03, Math.sin(inclinaison) * 0.03);
+  toile.rotation.x = inclinaison - Math.PI / 2;
+  g.add(toile);
+  return { groupe: g, toile };
+}
+
+// Présentoirs « œuvre en grand » : l'œuvre elle-même, dans son médium, et un cartel sur le côté.
+const media = (nom) => (oeuvre, mat, biome, options) => MEDIAS[nom](oeuvre, mat, biome, options);
+const EXPOSITIONS = {
+  platine: { creer: (oeuvre, mat, biome) => creerPlatine(oeuvre, mat, biome), cartel: { x: 3.3, z: 1.0, rotY: -0.5 } },
+  sculpture: { creer: (oeuvre, mat, biome, options) => creerSculpture(oeuvre, mat, options), cartel: { x: 3.0, z: 1.3, rotY: -0.45 } },
+  tableau: { creer: media('tableau'), cartel: { x: 3.5, z: 1.5, rotY: -0.5 } },
+  fresque: { creer: media('fresque'), cartel: { x: 4.1, z: 1.2, rotY: -0.55 } },
+  tirage: { creer: media('tirage'), cartel: { x: 3.4, z: 1.2, rotY: -0.5 } },
+  cinema: { creer: media('cinema'), cartel: { x: 4.1, z: 1.0, rotY: -0.55 } },
+  livre: { creer: media('livre'), cartel: { x: -2.7, z: 1.3, rotY: 0.5 } },
+  planche: { creer: media('planche'), cartel: { x: 3.9, z: 1.0, rotY: -0.55 } },
+  arcade: { creer: media('arcade'), cartel: { x: 2.9, z: 1.4, rotY: -0.5 } },
+  holo: { creer: media('holo'), cartel: { x: 3.1, z: 1.4, rotY: -0.5 } },
+  maquette: { creer: (oeuvre, mat, biome, options) => creerMaquette(oeuvre, mat, biome, options), cartel: { x: 3.5, z: 1.6, rotY: -0.6 } },
+  spectacle: { creer: (oeuvre, mat, biome) => creerSpectacle(oeuvre, mat, biome), cartel: { x: 4.4, z: 1.5, rotY: -0.6 } },
+};
+
+// Rayon autour du présentoir à garder plat et libre de décors.
+export const emprisePresentoir = (biome) => (EXPOSITIONS[biome.presentoir] ? 7 : 3);
+
+export function creerPresentoir(oeuvre, biome, mat, options = {}) {
+  let resultat;
+  const expo = EXPOSITIONS[biome.presentoir];
+  if (expo) {
+    const base = expo.creer(oeuvre, mat, biome, options);
+    const cartel = creerCartel(oeuvre, mat, expo.cartel);
+    base.groupe.add(cartel.groupe);
+    resultat = { ...base, toile: cartel.toile, collisions: [...base.collisions, { x: expo.cartel.x, z: expo.cartel.z, r: 0.55 }] };
+  } else {
+    const construire = CONSTRUCTEURS[biome.presentoir] ?? CONSTRUCTEURS.socle;
+    resultat = { collisions: [{ x: 0, z: 0, r: 1.8 }], ...construire(oeuvre, mat, biome) };
+  }
   resultat.groupe.traverse((o) => {
-    if (o.isMesh && o.name !== 'Toile') o.castShadow = true;
+    if (o.isMesh && o.name !== 'Toile' && !o.userData.sansOmbre) o.castShadow = true;
   });
   return resultat;
 }

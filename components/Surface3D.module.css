@@ -221,6 +221,60 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* --- Lecteur de musique (planète Résonance) --- */
+.lecteur {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(26rem, calc(100% - 12rem));
+  padding: 0.35rem 0.4rem 0.35rem 0.75rem;
+  border: 1px solid var(--biome);
+  border-radius: 999px;
+  background: rgba(5, 6, 13, 0.85);
+  font-size: 0.85rem;
+}
+
+.lecteur > span:first-child {
+  color: var(--biome);
+  font-size: 1.1rem;
+}
+
+.lecteur > span:nth-child(2) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lecteur > span:nth-child(2) > span {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lecteur button {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--bord);
+  border-radius: 50%;
+  background: rgba(30, 34, 70, 0.9);
+  color: var(--texte);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lecteur button:hover {
+  background: rgba(50, 56, 110, 0.95);
+}
+
+.lecteur button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* --- Mini-carte et aide --- */
 .miniCarte {
   position: absolute;
@@ -301,6 +355,12 @@
 
   .invite {
     bottom: 7rem;
+  }
+
+  .lecteur {
+    left: 0.5rem;
+    bottom: 0.5rem;
+    max-width: calc(100% - 8rem);
   }
 
   .etiquetteNom {
